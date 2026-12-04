@@ -1,0 +1,353 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>棋友 · 五子棋 UI 原型</title>
+<style>
+:root {
+  color-scheme: light;
+  --ink: #202d27; --quiet: #53645b; --green: #245344; --deep: #173e32;
+  --paper: #fffdf7; --canvas: #edf0e7; --line: #d9dfd2; --tint: #ecf2e9;
+  --wood: #eccd99; --grid: #725536; --danger: #873b27;
+  font-family: system-ui, 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  color: var(--ink); background: var(--canvas); line-height: 1.5;
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; }
+button { font: inherit; cursor: pointer; color: inherit; }
+button:disabled { cursor: default; opacity: .55; }
+button:focus-visible { outline: 3px solid #127467; outline-offset: 3px; }
+.layout { display: grid; grid-template-columns: minmax(0, 468px) minmax(0, 242px); align-items: start; gap: 24px; width: min(100%, 792px); margin: auto; padding: 32px 24px; }
+.phone, .demo { border: 1px solid var(--line); border-radius: 22px; background: var(--paper); }
+.phone { overflow: hidden; box-shadow: 0 14px 48px #26362b15; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.brand { display: flex; align-items: center; gap: 9px; font-weight: 750; letter-spacing: .08em; }
+.mark { display: grid; place-content: center; width: 28px; height: 28px; border: 1px solid var(--line); background: var(--tint); border-radius: 8px; }
+.mark::before { content: ''; width: 11px; height: 11px; border: 1px solid #0d2c22; border-radius: 50%; background: var(--green); box-shadow: 3px 3px 0 0 #a6b4a3; }
+.screen-name, .meta { font-size: .8rem; color: var(--quiet); }
+#screen { padding: 18px; }
+#screen > * + * { margin-top: 14px; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(1.55rem, 5vw, 2.05rem); line-height: 1.2; }
+h2 { font-size: 1rem; }
+.hero { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 12px; min-height: 152px; padding: 18px; border-radius: 16px; background: var(--deep); color: #fffdf3; }
+.hero h1 { margin: 3px 0 7px; }
+.hero .meta { color: #e4eada; }
+.kicker { font-size: .7rem; font-weight: 750; letter-spacing: .17em; color: #d8ddb9; }
+.tile { position: relative; width: clamp(50px, 18vw, 106px); aspect-ratio: 1; border: 1px solid #c39b64; border-radius: 10px; background-color: var(--wood); background-image: linear-gradient(90deg, #886746 1px, transparent 1px), linear-gradient(#886746 1px, transparent 1px); background-size: 20% 20%; background-position: 50% 50%; box-shadow: 0 6px 0 #9e774b; transform: rotate(-6deg); }
+.tile i { position: absolute; width: 17%; aspect-ratio: 1; border-radius: 50%; transform: translate(-50%, -50%); }
+.tile i:nth-child(1) { top: 30%; left: 30%; }
+.tile i:nth-child(2) { top: 50%; left: 50%; }
+.tile i:nth-child(3) { top: 70%; left: 70%; }
+.tile i:nth-child(4) { top: 30%; left: 70%; }
+.box { border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.box > * + * { margin-top: 8px; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.pill { display: inline-flex; align-items: center; gap: 6px; border-radius: 99px; background: var(--tint); color: var(--deep); padding: 4px 8px; font-size: .75rem; font-weight: 700; }
+.pill::before { content: ''; flex: 0 0 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.pill.warn { background: #f7e9d8; color: #78412b; }
+.actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.actions > * { flex: 1 1 auto; }
+.btn { min-height: 44px; padding: 8px 13px; border: 1px solid var(--line); border-radius: 10px; background: var(--paper); font-weight: 680; }
+.btn.primary { background: var(--green); border-color: var(--green); color: #fffdf7; }
+.btn.primary:hover:not(:disabled) { background: var(--deep); }
+.btn:not(.primary):hover:not(:disabled) { background: var(--tint); }
+.btn.danger { color: var(--danger); }
+.btn.wide { width: 100%; }
+.demo { padding: 14px; }
+.demo > * + * { margin-top: 9px; }
+.demo h2 { color: var(--deep); }
+.demo .actions > * { flex: 1 1 90px; }
+.demo .btn { font-size: .82rem; }
+.btn[aria-pressed="true"] { background: var(--tint); border-color: #89a598; color: var(--deep); }
+.demo #simulation:empty { display: none; }
+#simulation button { width: 100%; }
+.match { min-height: 62px; }
+.match h1 { font-size: 1.45rem; }
+.seats { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.seat { display: flex; align-items: center; gap: 9px; padding: 8px 11px; border: 1px solid var(--line); border-radius: 10px; font-size: .85rem; }
+.seat.turn { border-color: #819e8d; background: var(--tint); }
+.stone { display: inline-block; width: 17px; height: 17px; flex-shrink: 0; border-radius: 50%; }
+.black { background: radial-gradient(circle at 35% 28%, #54635a, #17221c 74%); border: 1px solid #151e19; }
+.white { background: radial-gradient(circle at 35% 28%, #fffefb, #ebdfcd 76%); border: 1px solid #887a65; }
+.board-frame { overflow: hidden; padding: 4px 7px 9px 3px; border: 1px solid #c19767; border-radius: 13px; background: repeating-linear-gradient(4deg, #b7814214 0 1px, transparent 2px 11px), var(--wood); box-shadow: 0 3px 0 #c49e6e; }
+.board-layout { display: grid; grid-template-columns: 18px minmax(0, 1fr); grid-template-rows: 18px auto; }
+.axis { display: grid; place-items: center; color: #4e3927; font-size: clamp(.53rem, 2.2vw, .68rem); font-weight: 670; line-height: 1; }
+.axis.x { grid-column: 2; grid-template-columns: repeat(15, 1fr); }
+.axis.y { grid-row: 2; grid-template-rows: repeat(15, 1fr); }
+.board { position: relative; grid-column: 2; grid-row: 2; display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); grid-template-rows: repeat(15, minmax(0, 1fr)); aspect-ratio: 1; }
+.cell { position: relative; display: grid; place-items: center; min-width: 0; min-height: 0; border: 0; padding: 0; border-radius: 0; background: transparent; touch-action: manipulation; }
+.cell:focus-visible { outline-offset: -2px; z-index: 4; }
+.cell::before, .cell::after { content: ''; position: absolute; background: var(--grid); pointer-events: none; }
+.cell::before { width: 1px; left: calc(50% - .5px); top: 0; bottom: 0; }
+.cell::after { height: 1px; top: calc(50% - .5px); left: 0; right: 0; }
+.cell.top::before { top: 50%; } .cell.bottom::before { bottom: 50%; }
+.cell.left::after { left: 50%; } .cell.right::after { right: 50%; }
+.cell .stone { z-index: 1; width: 85%; height: auto; aspect-ratio: 1; }
+.cell .star { z-index: 1; width: 4px; height: 4px; background: #674726; border-radius: 50%; }
+.cell .selected { z-index: 2; width: 85%; aspect-ratio: 1; border-radius: 50%; border: 2px dashed var(--deep); background: #fff9; }
+.cell .last { position: absolute; z-index: 3; width: 32%; aspect-ratio: 1; border: 2px solid #b64022; border-radius: 50%; background: #fff7e1; }
+.winline { position: absolute; z-index: 2; inset: 0; height: 100%; width: 100%; pointer-events: none; }
+.helper { font-size: .82rem; color: var(--quiet); min-height: 1.3em; }
+.notice { padding: 9px 12px; background: var(--tint); color: var(--deep); border-radius: 9px; font-size: .86rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+dialog { width: min(calc(100% - 32px), 360px); color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 16px; padding: 18px; }
+dialog > * + * { margin-top: 12px; }
+dialog::backdrop { background: #0d2119a6; }
+@media (max-width: 660px) {
+  .layout { grid-template-columns: minmax(0, 1fr); width: min(100%, 492px); padding: 8px; gap: 8px; }
+  .demo { grid-row: 1; display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 6px; padding: 8px 10px; border-radius: 12px; }
+  .demo h2 { grid-column: 1 / -1; font-size: .8rem; }
+  .demo .intro, .demo #demo-hint { display: none; }
+  .demo > * + * { margin-top: 0; }
+  .demo .btn { padding-inline: 7px; white-space: nowrap; }
+  .demo .actions { gap: 4px; }
+  .demo .actions > * { flex: 1 0 auto; }
+  .phone { border-radius: 14px; }
+  .phone > header { padding-block: 10px; }
+  #screen { padding: 12px; }
+  #screen > * + * { margin-top: 10px; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <main class="phone" aria-label="五子棋界面">
+    <header><span class="brand"><i class="mark" aria-hidden="true"></i>棋友</span><span id="screen-name" class="screen-name"></span></header>
+    <div id="screen"></div>
+  </main>
+  <aside class="demo" aria-labelledby="demo-title">
+    <h2 id="demo-title">本地界面演示</h2>
+    <p class="meta intro">两台手机由同一个浏览器模拟。不联网，不会发出真实邀请。</p>
+    <div class="actions" aria-label="切换手机视角">
+      <button class="btn" data-action="side" data-side="0" aria-pressed="true">手机 A</button>
+      <button class="btn" data-action="side" data-side="1" aria-pressed="false">手机 B</button>
+    </div>
+    <p class="meta" id="demo-hint"></p>
+    <div id="simulation"></div>
+  </aside>
+</div>
+<div id="announcer" class="visually-hidden" role="status" aria-live="polite"></div>
+<dialog id="resign-dialog" aria-labelledby="resign-title" aria-describedby="resign-desc">
+  <h2 id="resign-title">确认认输？</h2><p id="resign-desc">这局将判好友获胜，不能撤销。</p>
+  <div class="actions"><button class="btn" data-action="close-dialog" autofocus>继续下棋</button><button class="btn danger" data-action="resign">确认认输</button></div>
+</dialog>
+<script>
+'use strict';
+const SIZE = 15, LABELS = 'ABCDEFGHIJKLMNO';
+const screen = document.querySelector('#screen');
+const dialog = document.querySelector('#resign-dialog');
+let side = 0, invite = null, game = null, paused = false, notice = '';
+let candidate = null, cursor = 7 * SIZE + 7;
+const phone = n => n === 0 ? '手机 A' : '手机 B';
+const coord = i => `${LABELS[i % SIZE]}${Math.floor(i / SIZE) + 1}`;
+const isPlaying = () => game && !game.result;
+const canPlay = () => isPlaying() && !paused && game.turn === side;
+const color = n => n === game.host ? '黑' : '白';
+const name = n => n === side ? '你' : '好友';
+const cellAt = i => screen.querySelector(`.cell[data-index="${i}"]`);
+function announce(text) { document.querySelector('#announcer').textContent = text; }
+function label(screenName, html) {
+  document.querySelector('#screen-name').textContent = `${phone(side)} · ${screenName}`;
+  screen.innerHTML = html;
+}
+function actions(buttons) { return `<div class="actions">${buttons.join('')}</div>`; }
+function button(action, text, kind = '', disabled = false) {
+  return `<button class="btn ${kind}" data-action="${action}"${disabled ? ' disabled' : ''}>${text}</button>`;
+}
+function showDemo() {
+  document.querySelectorAll('[data-action="side"]').forEach(el => {
+    el.setAttribute('aria-pressed', Number(el.dataset.side) === side);
+  });
+  document.querySelector('#demo-hint').textContent = invite
+    ? `切到${phone(1 - invite.from)}，模拟好友回应。`
+    : isPlaying() ? '切换手机即可轮流落子。' : '仅本地模拟。先发邀请，再切换手机。';
+  document.querySelector('#simulation').innerHTML = isPlaying()
+    ? button('connection', paused ? '模拟恢复连接' : '模拟连接中断') : '';
+}
+function showLobby() {
+  label('大厅', `
+    <section class="hero"><div><p class="kicker">好友棋室 · 01</p><h1>五子棋</h1><p class="meta">连成五子，就赢一局。</p></div>
+      <div class="tile" aria-hidden="true"><i class="black"></i><i class="black"></i><i class="black"></i><i class="white"></i></div></section>
+    <section class="box"><div class="row"><h2>已配对好友</h2><span class="pill">在线</span></div>
+      <p class="meta">${phone(1 - side)} · 等你来一局</p>${button('invite', '邀请玩五子棋', 'primary wide')}</section>
+    <section class="box"><h2>自由规则</h2><p class="meta">15 × 15 棋盘 · 黑先 · 无禁手 · 连五或长连获胜</p></section>
+    ${notice ? `<p class="notice">${notice}</p>` : ''}`);
+}
+function showInvite() {
+  const outgoing = side === invite.from;
+  label('好友邀请', `
+    <section class="box"><div class="row"><h1>${outgoing ? '等待好友接受' : '收到五子棋邀请'}</h1><span class="pill">${outgoing ? '已送达' : '待回应'}</span></div>
+      <p>${outgoing ? '已送达还不等于开局。好友接受后，你执黑先走。' : `${phone(invite.from)} 邀请你下一局，好友执黑，你执白。`}</p>
+      <p class="meta" id="invite-timer"></p>
+      ${outgoing ? actions([button('cancel-invite', '取消邀请')]) : actions([button('decline', '拒绝'), button('accept', '接受并开局', 'primary')])}</section>`);
+  countdown();
+}
+function seat(player) {
+  const own = player === side;
+  const turn = isPlaying() && game.turn === player;
+  return `<div class="seat${turn ? ' turn' : ''}"><i class="stone ${player === game.host ? 'black' : 'white'}" aria-hidden="true"></i><span><strong>${own ? '我' : '好友'} · ${color(player)}</strong>${turn ? '<br><span class="meta">当前回合</span>' : ''}</span></div>`;
+}
+function showBoard() {
+  const stars = [3, 7, 11];
+  const cols = [...LABELS].map(c => `<span>${c}</span>`).join('');
+  const rows = Array.from({length: SIZE}, (_, y) => `<span>${y + 1}</span>`).join('');
+  const cells = game.board.map((owner, i) => {
+    const x = i % SIZE, y = Math.floor(i / SIZE);
+    const edges = `${x === 0 ? ' left' : ''}${x === SIZE - 1 ? ' right' : ''}${y === 0 ? ' top' : ''}${y === SIZE - 1 ? ' bottom' : ''}`;
+    const star = stars.includes(x) && stars.includes(y) && ((x === 7) === (y === 7));
+    const piece = owner === null ? (i === candidate ? '<span class="selected"></span>' : star ? '<span class="star"></span>' : '')
+      : `<span class="stone ${color(owner) === '黑' ? 'black' : 'white'}"></span>`;
+    const desc = `${coord(i)}，${owner === null ? i === candidate ? '已预选' : '空位' : `${color(owner)}子`}${i === game.last ? '，最后一手' : ''}`;
+    return `<button class="cell${edges}" type="button" tabindex="${i === cursor ? 0 : -1}" data-action="cell" data-index="${i}" aria-label="${desc}">${piece}${i === game.last ? '<span class="last"></span>' : ''}</button>`;
+  }).join('');
+  let line = '';
+  if (game.result?.line) {
+    const first = game.result.line[0], last = game.result.line.at(-1);
+    line = `<svg class="winline" viewBox="0 0 150 150" aria-hidden="true"><path d="M${(first % SIZE) * 10 + 5} ${Math.floor(first / SIZE) * 10 + 5} L${(last % SIZE) * 10 + 5} ${Math.floor(last / SIZE) * 10 + 5}" stroke="#b64022" stroke-width="1.5" stroke-linecap="round"/></svg>`;
+  }
+  return `<div class="board-frame"><div class="board-layout"><div class="axis x" aria-hidden="true">${cols}</div><div class="axis y" aria-hidden="true">${rows}</div><div class="board" role="group" aria-label="十五乘十五棋盘，方向键选点，回车预选">${cells}${line}</div></div></div>`;
+}
+function showGame() {
+  const result = game.result;
+  const headline = result ? result.winner === null ? '和局' : result.winner === side ? '你赢了' : '好友赢了'
+    : paused ? '正在重新连接' : canPlay() ? `轮到你 · ${color(side)}棋` : `轮到好友 · ${color(1 - side)}棋`;
+  const detail = result ? result.reason === 'line' ? `${color(result.winner)}棋连成五子或以上。` : result.reason === 'resign' ? `${name(1 - result.winner)}已认输。` : '棋盘已下满，双方均未连成五子。'
+    : paused ? '保留当前棋局，恢复连接后才能继续。' : game.last === null ? '黑棋先走' : `第 ${game.ply} 手 · ${color(game.board[game.last])}子 ${coord(game.last)}`;
+  const helper = candidate !== null ? `已选 ${coord(candidate)}；可以重选，确认后落子。`
+    : canPlay() ? '点交叉点选子，再确认落子。' : isPlaying() && !paused ? '等好友确认落子。' : '';
+  label(result ? '结算' : '对局', `
+    <section class="box match"><div class="row"><h1>${headline}</h1><span class="pill${paused ? ' warn' : ''}">${result ? '已结束' : paused ? '重连中' : '已连接'}</span></div><p class="meta">${detail}</p></section>
+    <div class="seats">${seat(game.host)}${seat(1 - game.host)}</div>
+    ${showBoard()}
+    ${helper ? `<p class="helper">${helper}</p>` : ''}
+    ${result ? actions([button('lobby', '回大厅'), button('invite', '再约一局', 'primary')])
+      : actions([button('resign-dialog', '认输', 'danger', paused), button('confirm', '确认落子', 'primary', candidate === null || !canPlay())])}`);
+}
+function render() {
+  showDemo();
+  if (invite) showInvite(); else if (game) showGame(); else showLobby();
+}
+function countdown() {
+  if (!invite) return;
+  const seconds = Math.ceil((invite.until - Date.now()) / 1000);
+  if (seconds <= 0) { finishInvite('邀请已过期，可以重新发起。'); return; }
+  const timer = screen.querySelector('#invite-timer');
+  if (timer) timer.textContent = `邀请剩余 ${seconds} 秒`;
+}
+function finishInvite(message) {
+  invite = null;
+  notice = message;
+  render();
+  announce(message);
+}
+function startGame() {
+  game = { host: invite.from, turn: invite.from, board: Array(SIZE ** 2).fill(null), ply: 0, last: null, result: null };
+  invite = null;
+  paused = false;
+  candidate = null;
+  cursor = 7 * SIZE + 7;
+  render();
+  announce('对局已开始，黑棋先走。');
+}
+function winningLine(board, i, owner) {
+  const x = i % SIZE, y = Math.floor(i / SIZE);
+  for (const [dx, dy] of [[1, 0], [0, 1], [1, 1], [1, -1]]) {
+    const line = [i];
+    for (const sign of [-1, 1]) {
+      for (let d = 1; d < SIZE; ++d) {
+        const nx = x + dx * d * sign, ny = y + dy * d * sign;
+        if (nx < 0 || ny < 0 || nx >= SIZE || ny >= SIZE || board[ny * SIZE + nx] !== owner) break;
+        if (sign === -1) line.unshift(ny * SIZE + nx); else line.push(ny * SIZE + nx);
+      }
+    }
+    if (line.length >= 5) return line;
+  }
+  return null;
+}
+function choose(i) {
+  cursor = i;
+  if (!canPlay() || game.board[i] !== null) {
+    screen.querySelector('.cell[tabindex="0"]').tabIndex = -1;
+    cellAt(i).tabIndex = 0;
+    cellAt(i).focus();
+    announce(!canPlay() ? '当前不能落子。' : `${coord(i)} 已有棋子。`);
+    return;
+  }
+  candidate = i;
+  showGame();
+  cellAt(i).focus();
+  announce(`已选 ${coord(i)}，可以确认落子。`);
+}
+function confirmMove() {
+  if (!canPlay() || candidate === null || game.board[candidate] !== null) return;
+  game.board[candidate] = side;
+  game.last = candidate;
+  game.ply++;
+  const line = winningLine(game.board, candidate, side);
+  if (line) game.result = { winner: side, reason: 'line', line };
+  else if (game.ply === SIZE ** 2) game.result = { winner: null, reason: 'draw' };
+  else game.turn = 1 - game.turn;
+  candidate = null;
+  render();
+  cellAt(cursor).focus();
+  announce(game.result ? `对局结束。${screen.querySelector('h1').textContent}。` : `已落子 ${coord(game.last)}，轮到好友。`);
+}
+document.addEventListener('click', e => {
+  const btn = e.target.closest('[data-action]');
+  if (!btn || btn.disabled) return;
+  switch (btn.dataset.action) {
+    case 'side':
+      if (side === Number(btn.dataset.side)) return;
+      side = Number(btn.dataset.side); candidate = null; render();
+      announce(`已切换到${phone(side)}。${screen.querySelector('h1').textContent}。`);
+      break;
+    case 'invite':
+      if (invite || isPlaying()) return;
+      game = null; notice = ''; invite = { from: side, until: Date.now() + 30_000 }; render();
+      announce('邀请已送达，等待好友接受。');
+      break;
+    case 'cancel-invite': if (invite && invite.from === side) finishInvite('邀请已取消。'); break;
+    case 'decline': if (invite && invite.from !== side) finishInvite('邀请已拒绝，可以重新发起。'); break;
+    case 'accept':
+      if (invite && invite.from !== side) {
+        if (Date.now() >= invite.until) finishInvite('邀请已过期，可以重新发起。'); else startGame();
+      }
+      break;
+    case 'cell': choose(Number(btn.dataset.index)); break;
+    case 'confirm': confirmMove(); break;
+    case 'connection':
+      if (!isPlaying()) return;
+      paused = !paused; candidate = null; render();
+      document.querySelector('[data-action="connection"]').focus();
+      announce(paused ? '连接已中断，暂停落子。' : '连接已恢复，棋局和回合保持不变。');
+      break;
+    case 'resign-dialog': if (isPlaying() && !paused) dialog.showModal(); break;
+    case 'close-dialog': dialog.close(); break;
+    case 'resign':
+      dialog.close();
+      if (!isPlaying() || paused) return;
+      game.result = { winner: 1 - side, reason: 'resign' }; candidate = null; render();
+      announce('你已认输，对局结束。');
+      break;
+    case 'lobby': game = null; paused = false; notice = ''; render(); announce('已回到大厅。'); break;
+  }
+});
+screen.addEventListener('keydown', e => {
+  if (!e.target.matches('.cell')) return;
+  const delta = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+  if (!delta) return;
+  e.preventDefault();
+  const i = Number(e.target.dataset.index);
+  const clamp = n => Math.max(0, Math.min(SIZE - 1, n));
+  cursor = clamp(i % SIZE + delta[0]) + SIZE * clamp(Math.floor(i / SIZE) + delta[1]);
+  e.target.tabIndex = -1;
+  cellAt(cursor).tabIndex = 0;
+  cellAt(cursor).focus();
+});
+render();
+setInterval(countdown, 250);
+</script>
+</body>
+</html>
