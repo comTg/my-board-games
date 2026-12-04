@@ -1,4 +1,5 @@
 mod friends;
+mod play;
 mod protocol;
 mod transport;
 

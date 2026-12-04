@@ -10,4 +10,10 @@ internal object NativeTransport {
     @JvmStatic external fun cancelSession(handle: Long)
     @JvmStatic external fun nextEvent(handle: Long): String?
     @JvmStatic external fun closeSession(handle: Long)
+
+    @JvmStatic external fun startPlay(key: ByteArray, relay: String, relayOnly: Boolean): Long
+    @JvmStatic external fun playRequest(handle: Long, peer: String, id: String, body: String): Boolean
+    @JvmStatic external fun playReply(handle: Long, inbound: Long, body: String): Boolean
+    @JvmStatic external fun nextPlayEvent(handle: Long): String?
+    @JvmStatic external fun closePlay(handle: Long)
 }

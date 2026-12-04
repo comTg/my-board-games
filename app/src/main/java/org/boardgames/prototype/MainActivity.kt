@@ -6,6 +6,8 @@ import android.content.Intent
 import android.os.PersistableBundle
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -29,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,28 +41,68 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private val model: LobbyModel by viewModels()
+    private val player get() = (application as QijianApplication).player
+    private var diagnostics by mutableStateOf(false)
+    private var started by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        diagnostics = savedInstanceState?.getBoolean("diagnostics") == true
+        val clear = android.graphics.Color.TRANSPARENT
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.light(clear, clear),
+            navigationBarStyle = SystemBarStyle.light(clear, 0xAA26362E.toInt()),
+        )
         setContent {
-            MaterialTheme {
-                val panel by model.friends.collectAsState()
-                if (panel.visible) Friends(model, panel) else Lobby(model, panel.friend != null)
+            // Both modes share the same device identity. Stop one endpoint before opening the other.
+            LaunchedEffect(started, diagnostics) {
+                if (started && diagnostics) {
+                    player.setForeground(false)
+                    player.awaitStopped()
+                    delay(350)
+                    model.setForeground(true)
+                } else if (started) {
+                    model.setForeground(false)
+                    model.stop()
+                    model.state.first { !it.busy }
+                    player.setForeground(true)
+                }
+            }
+            if (diagnostics) {
+                BackHandler { diagnostics = false }
+                MaterialTheme {
+                    val panel by model.friends.collectAsState()
+                    if (panel.visible) Friends(model, panel) else Lobby(model, panel.friend != null)
+                }
+            } else {
+                val state by player.state.collectAsState()
+                QijianApp(state, player::dispatch) { diagnostics = true }
             }
         }
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        outState.putBoolean("diagnostics", diagnostics)
+        super.onSaveInstanceState(outState)
+    }
+
     override fun onStart() {
         super.onStart()
-        model.setForeground(true)
+        started = true
     }
 
     override fun onStop() {
-        if (!isChangingConfigurations) model.setForeground(false)
+        started = false
+        if (!isChangingConfigurations) {
+            player.setForeground(false, keepMatchTransport = !diagnostics)
+            model.setForeground(false)
+            model.stop()
+        }
         super.onStop()
     }
 }

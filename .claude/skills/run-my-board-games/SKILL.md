@@ -11,7 +11,15 @@ description: 构建、启动、操作和截图 Android 棋类联机原型。Use 
 python -I .claude/skills/run-my-board-games/driver.py smoke
 ```
 
-打开加入房间页，输入无效邀请码并检查 UI 显示「邀请码编码无效」。不连接中继。读取命令输出的「结果目录」内的 `smoke.png` 确认界面，而不是只看退出码。
+检查棋间首页、游戏详情、好友与邀请空状态；从「联机诊断」输入无效旧邀请码并检查拒绝提示。不会用邀请码向其他设备发消息；棋间首页可能注册默认中继。读取「结果目录」里的 `games.png` 和 `smoke.png`，不只看退出码。
+
+## 新版五子棋双模拟器验收
+
+```bash
+python -I .claude/skills/run-my-board-games/driver.py play
+```
+
+用默认 IP 中继配对两台干净模拟器，接受正式邀请，操作棋盘，验证接收设备返回前台后继续及获胜结果一致；再用一次性游戏邀请码单独开局。读取 `pair-confirm.png`、`play-invite.png`、`reconnecting.png` 和 `match-result.png`。不代表已验证两部真机或实际的 Wi-Fi／移动数据切换。
 
 ## 环境准备（已在 Windows 验证）
 

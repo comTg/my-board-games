@@ -5,6 +5,7 @@ from contextlib import ExitStack
 import os
 from pathlib import Path
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -18,7 +19,7 @@ APP = "org.boardgames.prototype"
 ACTIVITY = APP + "/.MainActivity"
 APK = ROOT / "app/build/run-skill/outputs/apk/debug/app-debug.apk"
 IMAGE = "system-images;android-36;default;x86_64"
-CODE = re.compile(r"MBG1\.[A-Za-z0-9_-]+")
+CODE = re.compile(r"MBG1\.[A-Za-z0-9_-]+|QJ-[PG]1\.[0-9a-f]{64}\.[0-9a-f]{32}")
 
 
 class DriverError(Exception):
@@ -81,7 +82,8 @@ class Sdk:
     def build(self):
         wrapper = ROOT / ("gradlew.bat" if os.name == "nt" else "gradlew")
         print("构建 x86_64 调试 APK…", flush=True)
-        self.command(wrapper, "-I", Path(__file__).with_name("smoke.gradle"),
+        self.command(wrapper, "--project-cache-dir", ROOT / ".gradle/run-skill",
+                     "-I", Path(__file__).with_name("smoke.gradle"),
                      "-PandroidAbis=x86_64", ":app:assembleDebug", timeout=1200)
         if not APK.is_file():
             raise DriverError("Gradle 未生成调试 APK")
@@ -113,7 +115,7 @@ class Device:
     def adb(self, *args, timeout=25):
         return self.sdk.command(self.sdk.adb, "-s", self.serial, *args, timeout=timeout)
 
-    def launch(self, stack):
+    def launch(self, stack, apk):
         scratch = stack.enter_context(tempfile.TemporaryDirectory(prefix="mbg-avd-", ignore_cleanup_errors=True))
         env = dict(self.sdk.env, ANDROID_AVD_HOME=scratch)
         run((self.sdk.avdmanager, "create", "avd", "--name", self.avd, "--package", IMAGE,
@@ -142,9 +144,9 @@ class Device:
             raise DriverError(f"{self.serial} 不是脚本创建的测试 AVD")
         self.adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         self.adb("shell", "wm", "dismiss-keyguard")
-        self.adb("install", "-r", APK, timeout=150)
+        self.adb("install", "-r", apk, timeout=150)
         self.start()
-        self.wait_text("好友联机测试", 45)
+        self.wait_text("进入棋桌", 45)
 
     def owns_serial(self):
         reply = self.adb("emu", "avd", "name", timeout=8).splitlines()
@@ -167,7 +169,8 @@ class Device:
                 self.process.wait()
 
     def start(self):
-        result = self.adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+        result = self.adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+                          "-c", "android.intent.category.LAUNCHER", "-n", ACTIVITY)
         if b"Status: ok" not in result:
             raise DriverError(f"无法启动测试应用：{render(result)}")
 
@@ -196,10 +199,21 @@ class Device:
         self.adb("shell", "input", "tap", str((x0 + x1) // 2), str((y0 + y1) // 2))
 
     def click(self, label):
-        node = self.wait_text(label)
-        if node.get("enabled") != "true":
-            raise DriverError(f"{self.name} 的「{label}」不可点击")
-        self.tap(node)
+        def enabled():
+            return next((node for node in self.nodes() if text(node) == label and node.get("enabled") == "true"), None)
+
+        self.tap(poll(f"{self.name} 的「{label}」可操作", enabled))
+
+    def board(self, moves):
+        return poll(f"{self.name} 棋盘已确认 {moves} 手", lambda: next((node for node in self.nodes()
+                    if text(node).startswith(f"十五乘十五棋盘，共 {moves} 手")), None), 30)
+
+    def play(self, column, row, moves):
+        x0, y0, x1, y1 = bounds(self.board(moves))
+        def point(a, b, index):
+            return round(a + (b - a) * (0.09 + (0.952 - 0.09) * index / 14))
+        self.adb("shell", "input", "tap", str(point(x0, x1, column)), str(point(y0, y1, row)))
+        self.click(f"确认 {chr(65 + column)}{row + 1}")
 
     def enter_code(self, code):
         if not CODE.fullmatch(code):
@@ -224,8 +238,8 @@ class Device:
         if not any(n.get("checked") == "true" and n.get("bounds") == switch.get("bounds") for n in self.nodes()):
             raise DriverError(f"{self.name} 的仅中继模式未开启")
 
-    def share_code(self):
-        self.click("分享邀请")
+    def share_code(self, label="分享邀请"):
+        self.click(label)
 
         def preview():
             for n in self.tree():
@@ -258,15 +272,30 @@ def bounds(node):
 
 
 def smoke(a):
+    a.screenshot("games.png")
+    a.click("进入棋桌")
+    a.wait_text("查看规则")
+    a.screenshot("game-detail.png")
+    a.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    a.click("好友")
+    a.wait_text("还没有配对好友")
+    a.screenshot("friends.png")
+    a.click("邀请")
+    a.wait_text("暂时没有邀请")
+    a.screenshot("invites.png")
+    a.click("游戏")
+    a.click("联机诊断")
     a.click("加入房间")
     a.enter_code("MBG1.A")
     a.click("加入并发送回显")
     a.wait_text("邀请码编码无效")
     a.screenshot("smoke.png")
-    print("通过：加入界面可输入，且应用拒绝无效邀请码。")
+    print("通过：Android 游戏首页、详情、好友空状态、邀请空状态，以及旧诊断的无效邀请码验证。")
 
 
 def relay(a, b):
+    for device in (a, b):
+        device.click("联机诊断")
     a.relay_only()
     a.click("建房并生成邀请")
     a.wait_text("等待好友加入", 30)
@@ -288,6 +317,7 @@ def relay(a, b):
     a.screenshot("friend-offline.png")
     b.adb("shell", "am", "force-stop", APP)
     b.start()
+    b.click("联机诊断")
     b.wait_text("已配对设备")
     a.wait_text("好友在线", 35)
     a.click("邀请玩五子棋")
@@ -298,9 +328,74 @@ def relay(a, b):
     print("通过：配对可跨重启保留、状态从离线恢复在线、应用内邀请送达。")
 
 
+def play(a, b):
+    for device in (a, b):
+        device.click("好友")
+        device.click("添加好友")
+    a.click("生成配对码")
+    code = a.share_code("分享配对码")
+    b.enter_code(code)
+    b.click("请求配对")
+    a.wait_text("确认是好友")
+    a.screenshot("pair-confirm.png")
+    for device in (a, b):
+        device.click("确认是好友")
+    for device in (a, b):
+        device.wait_text("已配对设备", 35)
+        device.wait_text("在线", 35)
+    a.click("邀请玩五子棋")
+    b.wait_text("收到五子棋邀请")
+    b.screenshot("play-invite.png")
+    b.click("接受邀请")
+    a.wait_text("轮到你落子")
+    b.wait_text("轮到对手落子")
+    a.play(4, 7, 0)
+    b.board(1)
+    pid = b.adb("shell", "pidof", APP).strip()
+    b.adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    a.wait_text("正在重新连接", 35)
+    a.board(1)
+    a.screenshot("reconnecting.png")
+    b.start()
+    if b.adb("shell", "pidof", APP).strip() != pid:
+        raise DriverError("系统结束了后台对手进程，无法验证前后台恢复。")
+    try:
+        b.wait_text("轮到你落子", 45)
+        a.wait_text("轮到对手落子", 45)
+    except DriverError:
+        for device in (a, b):
+            device.screenshot(f"resume-{device.name}.png")
+        raise
+    for j in range(1, 9):
+        device, x, y = (a, 4 + j // 2, 7) if j % 2 == 0 else (b, 4 + j // 2, 8)
+        device.play(x, y, j)
+    a.wait_text("你赢了")
+    b.wait_text("对手赢了")
+    for device in (a, b):
+        device.board(9)
+    a.screenshot("match-result.png")
+    print("通过：双设备配对、好友接受正式邀请、落子、退到后台后同步恢复、黑棋连五与双方一致结算。", flush=True)
+
+    for device in (a, b):
+        device.click("回游戏列表")
+    a.click("进入棋桌")
+    a.click("创建邀请码房间")
+    room_code = a.share_code("分享邀请码")
+    b.click("输入游戏邀请码")
+    b.enter_code(room_code)
+    b.click("加入对局")
+    a.wait_text("轮到你落子")
+    b.wait_text("轮到对手落子")
+    b.click("认输")
+    b.click("确认认输")
+    a.wait_text("你赢了")
+    b.wait_text("对手赢了")
+    print("通过：单次游戏邀请码独立开局并同步认输结果。", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("smoke", "relay"), help="本地界面冒烟 / 真实 IP 中继双模拟器联调")
+    parser.add_argument("mode", choices=("smoke", "relay", "play"), help="界面冒烟 / 旧中继回归 / 新五子棋双模拟器联调")
     args = parser.parse_args()
     out = Path(tempfile.mkdtemp(prefix="my-board-games-run-"))
     print(f"结果目录：{out.as_posix()}", flush=True)
@@ -308,14 +403,17 @@ def main():
         sdk = Sdk()
         sdk.build()
         with ExitStack() as stack:
+            # Both devices must install the exact same build even if Gradle later cleans its outputs.
+            stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="mbg-apk-")))
+            apk = Path(shutil.copyfile(APK, stage / "test.apk"))
             a = Device(sdk, "a", out)
-            a.launch(stack)
+            a.launch(stack, apk)
             if args.mode == "smoke":
                 smoke(a)
             else:
                 b = Device(sdk, "b", out)
-                b.launch(stack)
-                relay(a, b)
+                b.launch(stack, apk)
+                (relay if args.mode == "relay" else play)(a, b)
     except DriverError as error:
         print(f"联调失败：{error}", file=sys.stderr)
         return 1
