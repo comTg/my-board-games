@@ -1,6 +1,6 @@
 ---
 name: run-my-board-games
-description: 构建、启动、操作和截图 Android 棋类联机原型。Use to build, run, test, drive, or screenshot my-board-games, including ADB, 模拟器、建房、配对、在线状态、中继回显和好友邀请联调。
+description: 构建、启动、操作和截图 Android 棋类原型。Use to build, run, test, drive, or screenshot my-board-games, including ADB, 模拟器、离线人机对战、建房、配对、在线状态、中继回显和好友邀请联调。
 ---
 
 从项目根目录运行 Python 驱动。它用 ADB 操作实际 Compose 界面，自动构建 x86_64 APK、创建临时 Android 36 模拟器、安装、点击、截图和关机。不会复用现有 AVD、选取已连接的真机，或覆盖常用调试 APK。
@@ -13,6 +13,16 @@ python -I .claude/skills/run-my-board-games/driver.py smoke
 
 检查棋间首页、游戏详情、好友与邀请空状态；从「联机诊断」输入无效旧邀请码并检查拒绝提示。不会用邀请码向其他设备发消息；棋间首页可能注册默认中继。读取「结果目录」里的 `games.png` 和 `smoke.png`，不只看退出码。
 
+## 离线人机对战验收
+
+```bash
+python -I .claude/skills/run-my-board-games/driver.py solo
+```
+
+只启动一台临时模拟器。确认它是驱动创建的 AVD 后，在首次启动应用前开启飞行模式并关闭 Wi‑Fi 和移动数据，验证没有活动的默认网络；结束时再检查一次。此模式不访问公共中继。离线指模拟器，主机仍可能需要联网下载构建依赖。
+
+分别用简单、普通、困难难度测试五子棋、黑白棋和井字棋：点一下预选，停至少一秒，再点同一处落子；等 AI 应手后检查轮到玩家，再确认认输显示「AI 赢了」。五子棋还检查改选和点已有棋子不会落子、确认按钮、续局、重开及切换到困难档后能连续应手。读取结果目录里的 `solo-difficulty.png`、`solo-match.png`、`solo-result.png` 和 `solo-hard-gomoku.png`。连续冲四的攻守由 JVM 战术单测验证。
+
 ## 新版五子棋双模拟器验收
 
 ```bash
@@ -20,6 +30,24 @@ python -I .claude/skills/run-my-board-games/driver.py play
 ```
 
 用默认 IP 中继配对两台干净模拟器，接受正式邀请，操作棋盘，验证接收设备返回前台后继续及获胜结果一致；再用一次性游戏邀请码单独开局。读取 `pair-confirm.png`、`play-invite.png`、`reconnecting.png` 和 `match-result.png`。不代表已验证两部真机或实际的 Wi-Fi／移动数据切换。
+
+## 黑白棋和井字棋双模拟器验收
+
+```bash
+python -I .claude/skills/run-my-board-games/driver.py games
+```
+
+用默认 IP 中继配对两台干净模拟器。黑白棋通过好友邀请开局，检查非法落点、翻子计数、返回前台后的同步和认输；井字棋通过带游戏类型的邀请码开局，检查三连胜负和同游戏再邀。读取 `reversi-opening.png`、`reversi-move.png` 和 `tic-tac-toe-result.png`。黑白棋自动跳过、自然终局与和局另由 JVM 规则测试覆盖。
+
+## 四子棋和中国象棋验收
+
+```bash
+python -I .claude/skills/run-my-board-games/driver.py solo-new
+python -I .claude/skills/run-my-board-games/driver.py games-new
+```
+
+- `solo-new` 只启动一台受控临时 AVD，首次启动应用前启用飞行模式、关闭 Wi‑Fi 和移动数据，验收结束时再确认没有活动的默认网络。两款游戏均从各自详情进入人机对战，逐一验证简单、普通、困难的玩家走棋、AI 应手和认输结算。读取 `solo-connect-four-match.png`、`solo-connect-four-result.png`、`solo-xiangqi-match.png` 和 `solo-xiangqi-result.png`（困难档）。此模式不访问公共中继。
+- `games-new` 用默认 IP 中继配对两台受控临时 AVD。四子棋从详情建房并用带游戏类型的一次性邀请码加入，验证重力落子和竖连四子的胜负；中国象棋从详情向已配对好友发邀请，双方轮流选棋、选目标并确认走棋，七手后由红方将死获胜。两盘都核对双方的已确认手数、最近一手和自然终局胜负。读取 `connect-four-result.png`、`xiangqi-invite.png`、`xiangqi-move.png` 和 `xiangqi-result.png`。
 
 ## 环境准备（已在 Windows 验证）
 

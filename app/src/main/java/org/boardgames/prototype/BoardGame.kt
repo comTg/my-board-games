@@ -1,0 +1,18 @@
+package org.boardgames.prototype
+
+internal enum class BoardGame(val wireId: String, val title: String, val width: Int, val height: Int, val maxMoves: Int) {
+    GOMOKU("gomoku", "五子棋", 15, 15, 225),
+    REVERSI("reversi", "黑白棋", 8, 8, 60),
+    TIC_TAC_TOE("tic-tac-toe", "井字棋", 3, 3, 9),
+    CONNECT_FOUR("connect-four", "四子棋", 7, 6, 42),
+    XIANGQI("xiangqi", "中国象棋", 9, 10, 512);
+
+    val size get() = width // Legacy square-board callers.
+    val cells get() = width * height
+
+    fun destination(move: Int) = if (this == XIANGQI) XiangqiRules.to(move) else move
+
+    companion object {
+        fun fromWire(id: String): BoardGame? = entries.firstOrNull { it.wireId == id }
+    }
+}

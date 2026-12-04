@@ -1,10 +1,14 @@
 package org.boardgames.prototype
 
-internal enum class QijianPage { GAMES, DETAIL, FRIENDS, PAIR, PAIR_CONFIRM, FRIEND_DETAIL, INVITES, INVITE, JOIN, MATCH }
+internal enum class QijianPage { GAMES, DETAIL, AI_SETUP, FRIENDS, PAIR, PAIR_CONFIRM, FRIEND_DETAIL, INVITES, INVITE, JOIN, MATCH }
 internal enum class QijianInviteType { DIRECT, ROOM }
 internal enum class QijianInviteStatus { SENDING, WAITING, INCOMING, OPENING, STARTED, CANCELLED, DECLINED, EXPIRED, FAILED, BUSY }
 internal enum class QijianResult { WIN, LOSS, DRAW }
-internal enum class QijianConnection { ONLINE, RECONNECTING, LOST }
+internal enum class QijianConnection {
+    LOCAL, ONLINE, RECONNECTING, LOST;
+
+    val playable get() = this == LOCAL || this == ONLINE
+}
 
 internal data class QijianState(
     val page: QijianPage = QijianPage.GAMES,
@@ -19,9 +23,12 @@ internal data class QijianState(
     val match: QijianMatch? = null,
     val message: String? = null,
     val busy: Boolean = false,
+    val selectedGame: BoardGame = BoardGame.GOMOKU,
+    val aiDifficulty: AiDifficulty = AiDifficulty.NORMAL,
 )
 
 internal data class QijianInvitation(
+    val game: BoardGame,
     val type: QijianInviteType,
     val status: QijianInviteStatus,
     val code: String? = null,
@@ -30,7 +37,10 @@ internal data class QijianInvitation(
 )
 
 internal data class QijianMatch(
+    val game: BoardGame,
     val board: List<Int>,
+    val legalMoves: Set<Int>,
+    val passed: Int?,
     val myStone: Int,
     val turn: Int,
     val last: Int?,
@@ -41,23 +51,29 @@ internal data class QijianMatch(
     val pending: Boolean,
     val moveCount: Int,
     val reason: String? = null,
+    val aiDifficulty: AiDifficulty? = null,
+    val inCheck: Boolean = false,
 )
 
 internal sealed interface QijianAction {
     data class Navigate(val page: QijianPage) : QijianAction
+    data class OpenAiSetup(val game: BoardGame) : QijianAction
+    data class SetAiDifficulty(val difficulty: AiDifficulty) : QijianAction
+    data object StartAi : QijianAction
     data class EnterPair(val code: String) : QijianAction
     data class JoinRoom(val code: String) : QijianAction
-    data class Select(val index: Int) : QijianAction
+    data class Select(val index: Int?, val confirmIfSelected: Boolean = false) : QijianAction
     data object ConfirmPair : QijianAction
     data object CancelPair : QijianAction
     data object GeneratePairCode : QijianAction
     data object Unpair : QijianAction
-    data object Invite : QijianAction
-    data object CreateRoom : QijianAction
+    data class OpenGame(val game: BoardGame) : QijianAction
+    data class Invite(val game: BoardGame) : QijianAction
+    data class CreateRoom(val game: BoardGame) : QijianAction
     data object Accept : QijianAction
     data object Decline : QijianAction
     data object CancelInvite : QijianAction
-    data object Play : QijianAction
+    data class Play(val index: Int) : QijianAction
     data object Resign : QijianAction
     data object Retry : QijianAction
     data object Rematch : QijianAction

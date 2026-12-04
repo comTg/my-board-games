@@ -19,7 +19,19 @@ APP = "org.boardgames.prototype"
 ACTIVITY = APP + "/.MainActivity"
 APK = ROOT / "app/build/run-skill/outputs/apk/debug/app-debug.apk"
 IMAGE = "system-images;android-36;default;x86_64"
-CODE = re.compile(r"MBG1\.[A-Za-z0-9_-]+|QJ-[PG]1\.[0-9a-f]{64}\.[0-9a-f]{32}")
+CODE = re.compile(
+    r"MBG1\.[A-Za-z0-9_-]+|QJ-(?:[PG]1|G2\.(?:reversi|tic-tac-toe|connect-four|xiangqi))"
+    r"\.[0-9a-f]{64}\.[0-9a-f]{32}"
+)
+BOARDS = {
+    # Description prefix, columns, rows, intersection-based taps.
+    "gomoku": ("十五乘十五", 15, 15, True),
+    "reversi": ("八乘八", 8, 8, False),
+    "tic-tac-toe": ("三乘三", 3, 3, False),
+    "connect-four": ("七乘六", 7, 6, False),
+    "xiangqi": ("九乘十", 9, 10, True),
+}
+NEW_GAMES = {"connect-four": "四子棋", "xiangqi": "中国象棋"}
 
 
 class DriverError(Exception):
@@ -115,7 +127,7 @@ class Device:
     def adb(self, *args, timeout=25):
         return self.sdk.command(self.sdk.adb, "-s", self.serial, *args, timeout=timeout)
 
-    def launch(self, stack, apk):
+    def launch(self, stack, apk, *, offline=False):
         scratch = stack.enter_context(tempfile.TemporaryDirectory(prefix="mbg-avd-", ignore_cleanup_errors=True))
         env = dict(self.sdk.env, ANDROID_AVD_HOME=scratch)
         run((self.sdk.avdmanager, "create", "avd", "--name", self.avd, "--package", IMAGE,
@@ -144,9 +156,26 @@ class Device:
             raise DriverError(f"{self.serial} 不是脚本创建的测试 AVD")
         self.adb("shell", "input", "keyevent", "KEYCODE_WAKEUP")
         self.adb("shell", "wm", "dismiss-keyguard")
+        if offline:
+            # Only after verifying ownership, and before installing or launching the app.
+            self.adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+            self.adb("shell", "svc", "wifi", "disable")
+            self.adb("shell", "svc", "data", "disable")
         self.adb("install", "-r", apk, timeout=150)
+        if offline:
+            self.wait_offline()
         self.start()
         self.wait_text("进入棋桌", 45)
+
+    def wait_offline(self):
+        def offline():
+            airplane = self.adb("shell", "settings", "get", "global", "airplane_mode_on")
+            connectivity = self.adb("shell", "dumpsys", "connectivity")
+            return airplane.strip() == b"1" and any(
+                line.strip() == b"Active default network: none" for line in connectivity.splitlines()
+            )
+
+        poll(f"{self.name} 飞行模式已开启且没有活动的默认网络", offline)
 
     def owns_serial(self):
         reply = self.adb("emu", "avd", "name", timeout=8).splitlines()
@@ -204,16 +233,100 @@ class Device:
 
         self.tap(poll(f"{self.name} 的「{label}」可操作", enabled))
 
-    def board(self, moves):
-        return poll(f"{self.name} 棋盘已确认 {moves} 手", lambda: next((node for node in self.nodes()
-                    if text(node).startswith(f"十五乘十五棋盘，共 {moves} 手")), None), 30)
+    def swipe(self, *, down):
+        areas = [bounds(node) for node in self.nodes() if node.get("scrollable") == "true"]
+        if not areas:
+            return False
+        x0, y0, x1, y1 = max(areas, key=lambda b: (b[2] - b[0]) * (b[3] - b[1]))
+        # Use the right gutter to avoid pressing on the board, chips, or cards.
+        x = round(x1 - 0.02 * (x1 - x0))
+        top = round(y0 + 0.20 * (y1 - y0))
+        bottom = round(y0 + 0.82 * (y1 - y0))
+        start, end = (bottom, top) if down else (top, bottom)
+        self.adb("shell", "input", "swipe", str(x), str(start), str(x), str(end), "320")
+        return True
 
-    def play(self, column, row, moves):
-        x0, y0, x1, y1 = bounds(self.board(moves))
-        def point(a, b, index):
-            return round(a + (b - a) * (0.09 + (0.952 - 0.09) * index / 14))
-        self.adb("shell", "input", "tap", str(point(x0, x1, column)), str(point(y0, y1, row)))
-        self.click(f"确认 {chr(65 + column)}{row + 1}")
+    def click_scrolled(self, label):
+        if self.find(label) is None:
+            # Compose keeps the scroll position when returning to a page.
+            for down in (True, False):
+                for _ in range(3):
+                    if not self.swipe(down=down):
+                        break
+                    if self.find(label) is not None:
+                        self.click(label)
+                        return True
+        self.click(label)
+        return False
+
+    def scroll_to_top(self):
+        for _ in range(2):
+            if not self.swipe(down=False):
+                break
+
+    def wait_selected(self, label):
+        def selected():
+            nodes = self.nodes()
+            parents = {child: parent for parent in nodes for child in parent}
+            for node in nodes:
+                if text(node) == label:
+                    # Compose may expose the chip's state separately from its text.
+                    while node is not None:
+                        if node.get("selected") == "true" or node.get("checked") == "true":
+                            return node
+                        node = parents.get(node)
+            return None
+
+        poll(f"{self.name} 已选中「{label}」", selected)
+
+    def board(self, moves, game="gomoku", *, last_move=None):
+        prefix, _, _, _ = BOARDS[game]
+        expected = f"{prefix}棋盘，共 {moves} 手"
+        if last_move is not None:
+            expected += f"，最近一手 {last_move}"
+        return poll(f"{self.name} 显示「{expected}」", lambda: next((node for node in self.nodes()
+                    if text(node).startswith(expected)), None), 30)
+
+    def tap_cells(self, cells, moves, game="gomoku"):
+        x0, y0, x1, y1 = bounds(self.board(moves, game))
+        _, columns, rows, intersections = BOARDS[game]
+
+        def point(a, b, index, size):
+            fraction = index / (size - 1) if intersections else (index + 0.5) / size
+            return round(a + (b - a) * (0.09 + (0.952 - 0.09) * fraction))
+
+        # Scale each axis separately, including for the two rectangular boards.
+        # Send multiple taps together when testing quick changes of selection.
+        command = "; ".join(
+            f"input tap {point(x0, x1, column, columns)} {point(y0, y1, row, rows)}" for column, row in cells
+        )
+        self.adb("shell", command)
+
+    def tap_cell(self, column, row, moves, game="gomoku"):
+        self.tap_cells(((column, row),), moves, game)
+
+    def play(self, column, row, moves, game="gomoku"):
+        self.tap_cell(column, row, moves, game)
+        self.click(f"确认 {coordinate((column, row))}")
+
+    def confirm_move(self, move):
+        if self.click_scrolled(f"确认 {move}"):
+            self.scroll_to_top()
+
+    def drop(self, column, row, moves):
+        self.tap_cell(column, 0, moves, "connect-four")
+        self.confirm_move(coordinate((column, row)))
+
+    def move_piece(self, source, destination, moves):
+        self.tap_cell(*source, moves, "xiangqi")
+        self.tap_cell(*destination, moves, "xiangqi")
+        self.confirm_move(f"{coordinate(source)} → {coordinate(destination)}")
+
+    def resign(self):
+        scrolled = self.click_scrolled("认输")
+        self.click("确认认输")
+        if scrolled:
+            self.scroll_to_top()
 
     def enter_code(self, code):
         if not CODE.fullmatch(code):
@@ -271,6 +384,11 @@ def bounds(node):
     return tuple(map(int, re.findall(r"\d+", node.get("bounds", ""))))
 
 
+def coordinate(cell):
+    column, row = cell
+    return f"{chr(65 + column)}{row + 1}"
+
+
 def smoke(a):
     a.screenshot("games.png")
     a.click("进入棋桌")
@@ -284,7 +402,7 @@ def smoke(a):
     a.wait_text("暂时没有邀请")
     a.screenshot("invites.png")
     a.click("游戏")
-    a.click("联机诊断")
+    a.click_scrolled("联机诊断")
     a.click("加入房间")
     a.enter_code("MBG1.A")
     a.click("加入并发送回显")
@@ -293,9 +411,122 @@ def smoke(a):
     print("通过：Android 游戏首页、详情、好友空状态、邀请空状态，以及旧诊断的无效邀请码验证。")
 
 
+def solo(a):
+    def opening(game, difficulty):
+        a.wait_text(f"人机 · {difficulty}")
+        a.wait_text("轮到你落子")
+        a.board(0, game)
+
+    def resign():
+        a.click("认输")
+        a.click("确认认输")
+        a.wait_text("AI 赢了")
+
+    cases = (
+        ("gomoku", "进入棋桌", "简单", 7, 7),
+        ("reversi", "黑白棋", "普通", 3, 2),
+        ("tic-tac-toe", "井字棋", "困难", 1, 1),
+    )
+    for game, entry, difficulty, column, row in cases:
+        a.click(entry)
+        a.click("人机对战")
+        if game == "gomoku":
+            a.wait_selected("普通")
+        a.click(difficulty)
+        a.wait_selected(difficulty)
+        if game == "gomoku":
+            a.screenshot("solo-difficulty.png")
+        a.click("开始对局")
+        opening(game, difficulty)
+
+        if game == "gomoku":
+            # Rapid taps on neighboring points only change the preview.
+            a.tap_cells(((7, 7), (8, 7)), 0, game)
+            a.wait_text("确认 I8")
+        a.tap_cell(column, row, 0, game)
+        a.wait_text(f"确认 {chr(65 + column)}{row + 1}")
+        a.board(0, game)
+        # A deliberate pause longer than the system double-tap window must not clear the preview.
+        time.sleep(1)
+        a.tap_cell(column, row, 0, game)
+        a.board(2, game)  # One human move followed by an automatic AI reply.
+        a.wait_text("轮到你落子", 45)
+        if game == "gomoku":
+            # A confirmed stone cannot be played again.
+            a.tap_cells(((column, row), (column, row)), 2, game)
+            position = text(a.board(2, game))
+            a.screenshot("solo-match.png")
+            a.click("返回")
+            a.wait_text("进入棋桌")
+            a.click("返回当前对局")
+            a.wait_text(f"人机 · {difficulty}")
+            a.wait_text("轮到你落子")
+            if text(a.board(2, game)) != position:
+                raise DriverError("返回本地对局后，棋盘的手数或最近一手发生变化")
+
+        resign()
+        if game == "gomoku":
+            a.screenshot("solo-result.png")
+            a.click("再来一局")
+            opening(game, difficulty)
+            resign()
+            a.click("更换难度")
+            a.wait_selected(difficulty)
+            a.click("困难")
+            a.wait_selected("困难")
+            a.wait_text("会算连续冲四，也会尝试提前拆掉你的杀法。")
+            a.click("开始对局")
+            opening(game, "困难")
+            # Confirm by button and reach a third AI reply, which runs the tactical search.
+            a.play(7, 7, 0, game)
+            a.play(0, 0, 2, game)
+            a.play(14, 14, 4, game)
+            a.board(6, game)
+            a.wait_text("轮到你落子")
+            a.screenshot("solo-hard-gomoku.png")
+            resign()
+
+        a.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        a.wait_text("进入棋桌")
+
+    a.wait_offline()
+    print("通过：三款棋预选后隔一秒再点确认、AI 应手与认输；五子棋验证改选不落子、按钮确认、续局、重开和换难度。", flush=True)
+
+
+def solo_new(a):
+    for game, title in NEW_GAMES.items():
+        for difficulty in ("简单", "普通", "困难"):
+            a.click_scrolled(title)
+            a.wait_text(f"{title}棋桌")
+            a.click_scrolled("人机对战")
+            a.wait_text(f"{title} · 人机对战")
+            a.click(difficulty)
+            a.wait_selected(difficulty)
+            a.click("开始对局")
+            a.wait_text(f"人机 · {difficulty}")
+            a.wait_text("轮到你落子")
+            if game == "connect-four":
+                a.drop(0, 5, 0)
+            else:
+                a.move_piece((1, 9), (2, 7), 0)  # B10 → C8
+            a.wait_text("轮到你落子", 60)
+            a.board(2, game)
+            if difficulty == "困难":
+                a.screenshot(f"solo-{game}-match.png")
+            a.resign()
+            a.wait_text("AI 赢了")
+            a.board(2, game)
+            if difficulty == "困难":
+                a.screenshot(f"solo-{game}-result.png")
+            a.click_scrolled("回游戏列表")
+        print(f"通过：{title}从详情离线开局，三档均完成玩家走棋、AI 应手与认输结算。", flush=True)
+    a.wait_offline()
+    print("通过：验收结束时，测试 AVD 仍处于飞行模式且没有活动的默认网络。", flush=True)
+
+
 def relay(a, b):
     for device in (a, b):
-        device.click("联机诊断")
+        device.click_scrolled("联机诊断")
     a.relay_only()
     a.click("建房并生成邀请")
     a.wait_text("等待好友加入", 30)
@@ -317,7 +548,7 @@ def relay(a, b):
     a.screenshot("friend-offline.png")
     b.adb("shell", "am", "force-stop", APP)
     b.start()
-    b.click("联机诊断")
+    b.click_scrolled("联机诊断")
     b.wait_text("已配对设备")
     a.wait_text("好友在线", 35)
     a.click("邀请玩五子棋")
@@ -328,7 +559,7 @@ def relay(a, b):
     print("通过：配对可跨重启保留、状态从离线恢复在线、应用内邀请送达。")
 
 
-def play(a, b):
+def pair(a, b):
     for device in (a, b):
         device.click("好友")
         device.click("添加好友")
@@ -343,19 +574,15 @@ def play(a, b):
     for device in (a, b):
         device.wait_text("已配对设备", 35)
         device.wait_text("在线", 35)
-    a.click("邀请玩五子棋")
-    b.wait_text("收到五子棋邀请")
-    b.screenshot("play-invite.png")
-    b.click("接受邀请")
-    a.wait_text("轮到你落子")
-    b.wait_text("轮到对手落子")
-    a.play(4, 7, 0)
-    b.board(1)
+
+
+def resume_guest(a, b, game, screenshot):
+    b.board(1, game)
     pid = b.adb("shell", "pidof", APP).strip()
     b.adb("shell", "input", "keyevent", "KEYCODE_HOME")
     a.wait_text("正在重新连接", 35)
-    a.board(1)
-    a.screenshot("reconnecting.png")
+    a.board(1, game)
+    a.screenshot(screenshot)
     b.start()
     if b.adb("shell", "pidof", APP).strip() != pid:
         raise DriverError("系统结束了后台对手进程，无法验证前后台恢复。")
@@ -366,6 +593,18 @@ def play(a, b):
         for device in (a, b):
             device.screenshot(f"resume-{device.name}.png")
         raise
+
+
+def play(a, b):
+    pair(a, b)
+    a.click("邀请玩五子棋")
+    b.wait_text("收到五子棋邀请")
+    b.screenshot("play-invite.png")
+    b.click("接受邀请")
+    a.wait_text("轮到你落子")
+    b.wait_text("轮到对手落子")
+    a.tap_cells(((4, 7), (4, 7)), 0)
+    resume_guest(a, b, "gomoku", "reconnecting.png")
     for j in range(1, 9):
         device, x, y = (a, 4 + j // 2, 7) if j % 2 == 0 else (b, 4 + j // 2, 8)
         device.play(x, y, j)
@@ -381,7 +620,7 @@ def play(a, b):
     a.click("进入棋桌")
     a.click("创建邀请码房间")
     room_code = a.share_code("分享邀请码")
-    b.click("输入游戏邀请码")
+    b.click_scrolled("输入游戏邀请码")
     b.enter_code(room_code)
     b.click("加入对局")
     a.wait_text("轮到你落子")
@@ -393,9 +632,142 @@ def play(a, b):
     print("通过：单次游戏邀请码独立开局并同步认输结果。", flush=True)
 
 
+def games(a, b):
+    pair(a, b)
+    a.click("邀请玩黑白棋")
+    b.wait_text("收到黑白棋邀请")
+    b.click("接受邀请")
+    a.wait_text("2 子 · 当前回合")
+    a.wait_text("2 子")
+    a.screenshot("reversi-opening.png")
+    a.tap_cell(0, 0, 0, "reversi")
+    poll("黑白棋标记 A1 为不可落子", lambda: any("A1 · 不可落子" in text(n) for n in a.nodes()))
+    # Compose may expose the text child as enabled even when its button is disabled.
+    a.tap(a.wait_text("确认落子"))
+    for device in (a, b):
+        device.board(0, "reversi")
+    a.play(3, 2, 0, "reversi")  # D3 flips D4 from white to black.
+    for device in (a, b):
+        device.wait_text("4 子")
+        device.wait_text("1 子 · 当前回合")
+    resume_guest(a, b, "reversi", "reversi-reconnecting.png")
+    b.tap_cells(((2, 2), (2, 2)), 1, "reversi")  # C3 flips D4 back to white along the C3–E5 diagonal.
+    for device in (a, b):
+        device.board(2, "reversi")
+        device.wait_text("3 子")
+        device.wait_text("3 子 · 当前回合")
+    a.screenshot("reversi-move.png")
+    b.click("认输")
+    b.click("确认认输")
+    a.wait_text("你赢了")
+    b.wait_text("对手赢了")
+    print("通过：黑白棋好友邀请、非法落点禁用、双向翻子、前后台恢复及同步认输。", flush=True)
+
+    for device in (a, b):
+        device.click("回游戏列表")
+    a.click("井字棋")
+    a.click("查看规则")
+    a.wait_text("井字棋规则")
+    a.click("知道了")
+    a.click("创建邀请码房间")
+    room_code = a.share_code("分享邀请码")
+    if not room_code.startswith("QJ-G2.tic-tac-toe."):
+        raise DriverError("井字棋房间没有生成带游戏类型的邀请码。")
+    b.click_scrolled("输入游戏邀请码")
+    b.enter_code(room_code)
+    b.click("加入对局")
+    for j, (device, x, y) in enumerate(((a, 0, 0), (b, 0, 1), (a, 1, 0), (b, 1, 1), (a, 2, 0))):
+        device.play(x, y, j, "tic-tac-toe")
+    a.wait_text("你赢了")
+    b.wait_text("对手赢了")
+    for device in (a, b):
+        device.board(5, "tic-tac-toe")
+        device.wait_text("叉方连成三子。")
+    a.screenshot("tic-tac-toe-result.png")
+    a.click("再约一局")
+    b.click("收到井字棋邀请")
+    b.click("接受邀请")
+    for device in (a, b):
+        device.board(0, "tic-tac-toe")
+    print("通过：井字棋邀请码开局、三连胜负一致，结算页可直接接受同游戏再邀。", flush=True)
+
+
+def games_new(a, b):
+    def opening(game):
+        for device, turn in ((a, "轮到你落子"), (b, "轮到对手落子")):
+            device.wait_text(NEW_GAMES[game])
+            device.wait_text(turn)
+            device.board(0, game)
+
+    def settled(game, moves):
+        for device, outcome in ((a, "你赢了"), (b, "对手赢了")):
+            device.wait_text(outcome)
+            device.board(moves, game)
+
+    pair(a, b)
+    for device in (a, b):
+        device.click("游戏")
+    a.click_scrolled("四子棋")
+    a.wait_text("四子棋棋桌")
+    a.click_scrolled("创建邀请码房间")
+    room_code = a.share_code("分享邀请码")
+    if not room_code.startswith("QJ-G2.connect-four."):
+        raise DriverError("四子棋房间没有生成带游戏类型的邀请码。")
+    b.click_scrolled("输入游戏邀请码")
+    b.enter_code(room_code)
+    b.click("加入对局")
+    opening("connect-four")
+    for ply in range(7):
+        device, column = (a, 0) if ply % 2 == 0 else (b, 1)
+        device.wait_text("轮到你落子")
+        row = 5 - ply // 2
+        device.drop(column, row, ply)
+        for peer in (a, b):
+            peer.board(ply + 1, "connect-four", last_move=coordinate((column, row)))
+    settled("connect-four", 7)
+    for device in (a, b):
+        device.wait_text("红方连成四子。")
+    a.screenshot("connect-four-result.png")
+    print("通过：四子棋从详情创建邀请码房，两端逐手同步，红方竖连四子后胜负一致。", flush=True)
+
+    for device in (a, b):
+        device.click_scrolled("回游戏列表")
+    a.click_scrolled("中国象棋")
+    a.wait_text("中国象棋棋桌")
+    a.click_scrolled("邀请好友")
+    b.wait_text("收到中国象棋邀请")
+    b.screenshot("xiangqi-invite.png")
+    b.click("接受邀请")
+    opening("xiangqi")
+    # Two red cannons coordinate to checkmate on the seventh ply.
+    moves = (
+        ((1, 7), (4, 7)),  # B8 → E8
+        ((1, 2), (1, 5)),  # B3 → B6
+        ((4, 7), (4, 3)),  # E8 → E4
+        ((7, 0), (6, 2)),  # H1 → G3
+        ((7, 7), (4, 7)),  # H8 → E8
+        ((1, 5), (4, 5)),  # B6 → E6
+        ((4, 7), (4, 5)),  # E8 → E6
+    )
+    for ply, (source, destination) in enumerate(moves):
+        device = a if ply % 2 == 0 else b
+        device.wait_text("轮到你落子")
+        device.move_piece(source, destination, ply)
+        for peer in (a, b):
+            peer.board(ply + 1, "xiangqi", last_move=f"{coordinate(source)} → {coordinate(destination)}")
+        if ply == 2:
+            a.screenshot("xiangqi-move.png")
+    settled("xiangqi", len(moves))
+    for device in (a, b):
+        device.wait_text("将死，红方获胜。")
+    a.screenshot("xiangqi-result.png")
+    print("通过：中国象棋从详情发起好友邀请，两端逐手同步，七手将死后胜负一致。", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("smoke", "relay", "play"), help="界面冒烟 / 旧中继回归 / 新五子棋双模拟器联调")
+    parser.add_argument("mode", choices=("smoke", "relay", "play", "games", "solo", "games-new", "solo-new"),
+                        help="界面冒烟 / 旧中继回归 / 五子棋联调 / 黑白棋与井字棋联调 / 旧三款离线 / 新两款联调 / 新两款离线")
     args = parser.parse_args()
     out = Path(tempfile.mkdtemp(prefix="my-board-games-run-"))
     print(f"结果目录：{out.as_posix()}", flush=True)
@@ -403,17 +775,20 @@ def main():
         sdk = Sdk()
         sdk.build()
         with ExitStack() as stack:
-            # Both devices must install the exact same build even if Gradle later cleans its outputs.
+            # Use the exact same staged build even if Gradle later cleans its outputs.
             stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="mbg-apk-")))
             apk = Path(shutil.copyfile(APK, stage / "test.apk"))
             a = Device(sdk, "a", out)
-            a.launch(stack, apk)
+            offline = args.mode in ("solo", "solo-new")
+            a.launch(stack, apk, offline=offline)
             if args.mode == "smoke":
                 smoke(a)
+            elif offline:
+                {"solo": solo, "solo-new": solo_new}[args.mode](a)
             else:
                 b = Device(sdk, "b", out)
                 b.launch(stack, apk)
-                (relay if args.mode == "relay" else play)(a, b)
+                {"relay": relay, "play": play, "games": games, "games-new": games_new}[args.mode](a, b)
     except DriverError as error:
         print(f"联调失败：{error}", file=sys.stderr)
         return 1

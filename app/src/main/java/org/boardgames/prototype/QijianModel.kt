@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
@@ -35,14 +36,20 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private var retryTransportAt = 0L
     private val calls = mutableMapOf<String, (JSONObject?) -> Unit>()
 
-    private data class Code(val prefix: String, val peer: String, val token: String) {
-        override fun toString() = "$prefix.$peer.$token"
+    private var selectedGame = BoardGame.GOMOKU
+    private var selectedDifficulty = AiDifficulty.NORMAL
+
+    private class AiGame(var position: BoardPosition, val difficulty: AiDifficulty) {
+        var candidate: Int? = null
     }
+    private var aiGame: AiGame? = null
+    private var aiJob: Job? = null
+
     private data class Pairing(
-        val code: Code, val peer: String, val host: Boolean, val until: Long,
+        val code: QijianCode, val peer: String, val host: Boolean, val until: Long,
         var confirmed: Boolean = false, var remote: Boolean = false,
     )
-    private var pairCode: Code? = null
+    private var pairCode: QijianCode? = null
     private var pairCodeUntil = 0L
     private var pairing: Pairing? = null
     private var pairReceipt: Pairing? = null
@@ -51,7 +58,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private data class Offer(
         val id: String, val type: QijianInviteType, val outbound: Boolean, val until: Long,
-        var status: QijianInviteStatus, var peer: String? = null,
+        val game: BoardGame, var status: QijianInviteStatus, var peer: String? = null,
     )
     private var offer: Offer? = null
     private var opening = false
@@ -60,7 +67,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private data class Game(
         val id: String, val peer: String, val host: Boolean, val type: QijianInviteType,
-        var position: GomokuPosition = GomokuPosition.initial,
+        var position: BoardPosition,
         var candidate: Int? = null,
         var pending: Boolean = false,
         var lastSeen: Long = now(),
@@ -77,6 +84,44 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private fun replaceGame(next: Game) {
         previousFinish = game?.takeIf { it.host && it.position.winner != null }
         game = next
+        aiJob?.cancel()
+        aiGame = null
+    }
+
+    private fun onAiPage() = page == QijianPage.AI_SETUP || (page == QijianPage.MATCH && aiGame != null)
+
+    private fun startAi(boardGame: BoardGame, difficulty: AiDifficulty) {
+        if (!checkIdle()) return
+        aiJob?.cancel()
+        aiGame = AiGame(BoardPosition.initial(boardGame), difficulty)
+        selectedGame = boardGame
+        selectedDifficulty = difficulty
+        page = QijianPage.MATCH
+    }
+
+    private fun submitAiMove(current: AiGame, resign: Boolean) {
+        val position = current.position
+        val next = if (resign) position.resign(HUMAN_STONE) else position.play(HUMAN_STONE, current.candidate ?: return)
+        if (next == null) return
+        current.position = next
+        current.candidate = null
+        if (resign) {
+            aiJob?.cancel()
+        } else if (next.winner == null && next.turn == AI_STONE) {
+            aiJob = viewModelScope.launch {
+                // A Reversi pass may give the AI more than one turn in a row.
+                while (current.position.winner == null && current.position.turn == AI_STONE) {
+                    val before = current.position
+                    delay(320)
+                    val move = withContext(Dispatchers.Default) {
+                        BoardAi.chooseMove(before, current.difficulty, checkCancelled = { ensureActive() })
+                    } ?: break
+                    if (aiGame !== current || current.position !== before) break
+                    current.position = checkNotNull(before.play(AI_STONE, move))
+                    publish()
+                }
+            }
+        }
     }
 
     init {
@@ -116,22 +161,38 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         if (action != QijianAction.ClearMessage) message = null
         when (action) {
             is QijianAction.Navigate -> page = action.page
+            is QijianAction.OpenGame -> { selectedGame = action.game; page = QijianPage.DETAIL }
+            is QijianAction.OpenAiSetup -> if (checkIdle()) {
+                selectedGame = action.game
+                page = QijianPage.AI_SETUP
+            }
+            is QijianAction.SetAiDifficulty -> if (page == QijianPage.AI_SETUP) selectedDifficulty = action.difficulty
+            QijianAction.StartAi -> if (page == QijianPage.AI_SETUP) startAi(selectedGame, selectedDifficulty)
             is QijianAction.EnterPair -> enterPair(action.code)
             is QijianAction.JoinRoom -> joinRoom(action.code)
-            is QijianAction.Select -> game?.takeIf {
-                it.connected && !it.pending && it.position.winner == null && it.position.turn == it.myStone &&
-                    action.index in it.position.board.indices && it.position.board[action.index] == 0
-            }?.candidate = action.index
+            is QijianAction.Select -> if (page == QijianPage.MATCH) {
+                val index = action.index
+                val local = aiGame
+                if (action.confirmIfSelected && index != null && index == selectedMove()) {
+                    submitMove(false)
+                } else if (local != null) {
+                    if (local.position.turn == HUMAN_STONE && (index == null || index in local.position.legalMoves)) local.candidate = index
+                } else {
+                    game?.takeIf {
+                        it.connected && !it.pending && it.position.turn == it.myStone && (index == null || index in it.position.legalMoves)
+                    }?.candidate = index
+                }
+            }
             QijianAction.GeneratePairCode -> generatePair()
             QijianAction.ConfirmPair -> confirmPair()
             QijianAction.CancelPair -> cancelPair()
             QijianAction.Unpair -> unpair()
-            QijianAction.Invite -> inviteFriend()
-            QijianAction.CreateRoom -> createRoom()
+            is QijianAction.Invite -> inviteFriend(action.game)
+            is QijianAction.CreateRoom -> createRoom(action.game)
             QijianAction.Accept -> acceptOffer()
             QijianAction.Decline -> declineOffer()
             QijianAction.CancelInvite -> cancelOffer()
-            QijianAction.Play -> submitMove(false)
+            is QijianAction.Play -> if (page == QijianPage.MATCH && action.index == selectedMove()) submitMove(false)
             QijianAction.Resign -> submitMove(true)
             QijianAction.Retry -> {
                 game?.let { it.lastSeen = now(); it.lastCheck = 0; pollGame(it) }
@@ -139,7 +200,14 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 connect()
             }
             QijianAction.Rematch -> {
-                if (friend != null && game?.peer == friend && online) inviteFriend() else createRoom()
+                val local = aiGame
+                if (local != null) {
+                    if (local.position.winner != null) startAi(local.position.game, local.difficulty)
+                } else {
+                    game?.takeIf { it.position.winner != null }?.let {
+                        if (it.peer == friend && online) inviteFriend(it.position.game) else createRoom(it.position.game)
+                    }
+                }
             }
             QijianAction.ClearMessage -> message = null
         }
@@ -147,11 +215,11 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     }
 
     private fun loadFriend(): String? {
-        if (prefs.contains("friend")) return prefs.getString("friend", null)?.takeIf(PEER::matches)
+        if (prefs.contains("friend")) return prefs.getString("friend", null)?.takeIf(QijianCode.PEER::matches)
         // Migrate an authenticated diagnostic pairing on the same configured relay only.
         val legacy = app.getSharedPreferences("paired-device-v1", 0)
         if (legacy.getString("relay", null)?.trimEnd('/') != DEFAULT_RELAY) return null
-        return legacy.getString("id", null)?.takeIf(PEER::matches)
+        return legacy.getString("id", null)?.takeIf(QijianCode.PEER::matches)
     }
 
     private fun connect() {
@@ -173,9 +241,9 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: LinkageError) {
-                message = "无法加载联机库，请检查 APK 架构。"
+                if (!onAiPage()) message = "无法加载联机库，请检查 APK 架构。"
             } catch (_: Exception) {
-                message = "无法连接棋室，稍后会自动重试。"
+                if (!onAiPage()) message = "无法连接棋室，稍后会自动重试。"
             } finally {
                 if (current != 0L) withContext(NonCancellable + Dispatchers.IO) { NativeTransport.closePlay(current) }
                 worker = null
@@ -230,7 +298,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 val result = if (body == null) answer("invalid") else incoming(event.getString("peer"), body)
                 NativeTransport.playReply(handle, event.getLong("inbound"), result.toString())
             }
-            "error" -> message = "中继暂不可达，正在重试。"
+            "error" -> if (!onAiPage()) message = "中继暂不可达，正在重试。"
         }
         publish()
     }
@@ -281,13 +349,16 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         if (!requireReady()) return
         if (friend != null) { message = "已保存一位好友，请先解除原配对。"; return }
         if (pairing != null || pairCalling) { page = QijianPage.PAIR_CONFIRM; return }
-        pairCode = Code(PAIR, self ?: return, token())
+        pairCode = QijianCode(self ?: return, token())
         pairCodeUntil = now() + CODE_TTL
         page = QijianPage.PAIR
     }
 
     private fun enterPair(raw: String) {
-        val code = decode(raw, PAIR) ?: run { message = codeError(raw, PAIR); return }
+        val code = QijianCode.parse(raw)?.takeIf { it.game == null } ?: run {
+            message = QijianCode.error(raw, pairing = true)
+            return
+        }
         if (!requireReady()) return
         if (code.peer == self) { message = "请输入好友的配对码，不能与本机配对。"; return }
         if (friend != null && friend != code.peer) { message = "首版仅保存一位好友，请先解除原配对。"; return }
@@ -351,8 +422,13 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         message = "已在本机解除配对。"
     }
 
-    private fun checkFree(): Boolean {
-        if (game?.position?.winner == null && game != null) {
+    private fun hasLiveMatch() = game?.position?.let { it.winner == null } == true ||
+        aiGame?.position?.let { it.winner == null } == true
+
+    private fun checkFree() = checkIdle() && requireReady()
+
+    private fun checkIdle(): Boolean {
+        if (hasLiveMatch()) {
             message = "已有一局正在进行。"
             page = QijianPage.MATCH
             return false
@@ -361,16 +437,18 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             page = QijianPage.INVITE
             return false
         }
-        return requireReady()
+        return true
     }
 
-    private fun inviteFriend() {
+    private fun inviteFriend(game: BoardGame) {
         val peer = friend ?: run { page = QijianPage.PAIR; return }
         if (!checkFree()) return
-        val current = Offer(token(), QijianInviteType.DIRECT, true, now() + INVITE_TTL, QijianInviteStatus.SENDING, peer)
+        val current = Offer(token(), QijianInviteType.DIRECT, true, now() + INVITE_TTL, game, QijianInviteStatus.SENDING, peer)
         offer = current
         page = QijianPage.INVITE
-        request(peer, packet("invite", current.id)) { reply ->
+        // Older builds only understand Gomoku; don't let them display new games as Gomoku.
+        val kind = if (game == BoardGame.GOMOKU) "invite" else "game_invite"
+        request(peer, gamePacket(kind, current.id, game)) { reply ->
             if (offer !== current || current.status != QijianInviteStatus.SENDING) return@request
             current.status = when (reply?.optString("status")) {
                 "ok" -> QijianInviteStatus.WAITING
@@ -380,17 +458,19 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         }
     }
 
-    private fun createRoom() {
+    private fun createRoom(game: BoardGame) {
         if (!checkFree()) return
-        offer = Offer(token(), QijianInviteType.ROOM, true, now() + CODE_TTL, QijianInviteStatus.WAITING)
+        offer = Offer(token(), QijianInviteType.ROOM, true, now() + CODE_TTL, game, QijianInviteStatus.WAITING)
         page = QijianPage.INVITE
     }
 
     private fun joinRoom(raw: String) {
-        val code = decode(raw, ROOM) ?: run { message = codeError(raw, ROOM); return }
+        val code = QijianCode.parse(raw)
+        val game = code?.game
+        if (code == null || game == null) { message = QijianCode.error(raw, pairing = false); return }
         if (code.peer == self) { message = "不能加入自己的房间。"; return }
         if (!checkFree()) return
-        offer = Offer(code.token, QijianInviteType.ROOM, false, now() + CODE_TTL, QijianInviteStatus.OPENING, code.peer)
+        offer = Offer(code.token, QijianInviteType.ROOM, false, now() + CODE_TTL, game, QijianInviteStatus.OPENING, code.peer)
         openUntil = now() + OPEN_TTL
         page = QijianPage.INVITE
         open(offer ?: return)
@@ -398,7 +478,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private fun acceptOffer() {
         val current = offer ?: return
-        if (current.status != QijianInviteStatus.INCOMING || now() >= current.until || !requireReady()) return
+        if (current.status != QijianInviteStatus.INCOMING || now() >= current.until || hasLiveMatch() || !requireReady()) return
         current.status = QijianInviteStatus.OPENING
         openUntil = now() + OPEN_TTL
         open(current)
@@ -408,10 +488,11 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         val peer = current.peer ?: return
         opening = true
         lastOpening = now()
-        request(peer, packet(if (current.type == QijianInviteType.ROOM) "join" else "accept", current.id)) { reply ->
+        val kind = if (current.type == QijianInviteType.ROOM) "join" else "accept"
+        request(peer, gamePacket(kind, current.id, current.game)) { reply ->
             opening = false
             if (offer !== current || current.status != QijianInviteStatus.OPENING || reply == null) return@request
-            val position = readPosition(reply, current.id)
+            val position = readPosition(reply, current.id, current.game)
             if (position != null) {
                 current.status = QijianInviteStatus.STARTED
                 replaceGame(Game(current.id, peer, false, current.type, position))
@@ -424,17 +505,23 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         val current = offer ?: return
         if (current.status != QijianInviteStatus.INCOMING) return
         current.status = QijianInviteStatus.DECLINED
-        current.peer?.let { request(it, packet("decline", current.id)) }
+        current.peer?.let { request(it, gamePacket("decline", current.id, current.game)) }
     }
 
     private fun cancelOffer() {
         val current = offer ?: return
         if (current.status !in PENDING || current.status == QijianInviteStatus.OPENING) return
         current.status = QijianInviteStatus.CANCELLED
-        current.peer?.let { request(it, packet("cancel", current.id)) }
+        current.peer?.let { request(it, gamePacket("cancel", current.id, current.game)) }
+    }
+
+    private fun selectedMove(): Int? {
+        val local = aiGame
+        return if (local != null) local.candidate else game?.candidate
     }
 
     private fun submitMove(resign: Boolean) {
+        aiGame?.let { submitAiMove(it, resign); return }
         val current = game ?: return
         if (!current.connected || current.pending || current.position.winner != null) return
         val stone = current.myStone
@@ -447,14 +534,14 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             request(current.peer, snapshot(current, "snapshot")) { if (it?.optString("status") != "ok") missing(current) else seen(current) }
             return
         }
-        val frame = packet(if (resign) "resign" else "move", current.id).put("rev", old.revision)
+        val frame = gamePacket(if (resign) "resign" else "move", current.id, old.game).put("rev", old.revision)
         if (!resign) frame.put("cell", current.candidate)
         current.pending = true
         request(current.peer, frame) { reply ->
             if (game !== current) return@request
             current.pending = false
             current.candidate = null
-            val position = reply?.let { readPosition(it, current.id) }
+            val position = reply?.let { readPosition(it, current.id, current.position.game) }
             if (position == null) missing(current) else update(current, position)
         }
     }
@@ -463,13 +550,14 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         current.lastCheck = now()
         if (!ready || current.checking) return
         current.checking = true
-        request(current.peer, packet(if (current.host) "game_ping" else "sync", current.id)) { reply ->
+        val kind = if (current.host) "game_ping" else "sync"
+        request(current.peer, gamePacket(kind, current.id, current.position.game)) { reply ->
             if (game !== current) return@request
             current.checking = false
             if (current.host) {
                 if (reply?.optString("status") == "ok") seen(current) else missing(current)
             } else {
-                val position = reply?.let { readPosition(it, current.id) }
+                val position = reply?.let { readPosition(it, current.id, current.position.game) }
                 if (position != null) update(current, position) else missing(current)
             }
         }
@@ -486,7 +574,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         current.candidate = null
     }
 
-    private fun update(current: Game, position: GomokuPosition) {
+    private fun update(current: Game, position: BoardPosition) {
         if (position.revision >= current.position.revision) {
             if (position.revision > current.position.revision || !current.connected) current.candidate = null
             current.position = position
@@ -498,7 +586,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         val kind = body.optString("kind")
         val id = body.optString("id")
         if (kind == "presence") return answer(if (friend == peer) "ok" else "invalid")
-        if (!TOKEN.matches(id)) return answer("invalid")
+        if (!QijianCode.TOKEN.matches(id)) return answer("invalid")
         when (kind) {
             "pair_join" -> {
                 val code = pairCode?.takeIf { it.token == id && now() < pairCodeUntil } ?: return answer("invalid")
@@ -506,7 +594,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 val current = pairing
                 if (current != null) return answer(if (current.host && current.peer == peer && current.code.token == id) "ok" else "busy")
                 pairing = Pairing(code, peer, true, pairCodeUntil)
-                page = QijianPage.PAIR_CONFIRM
+                if (!onAiPage()) page = QijianPage.PAIR_CONFIRM
                 return answer("ok")
             }
             "pair_vote" -> {
@@ -521,53 +609,60 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 if (pairing?.peer == peer && pairing?.code?.token == id) { pairing = null; pairCode = null; message = "好友取消了配对请求。" }
                 return answer("ok")
             }
-            "invite" -> {
+            "invite", "game_invite" -> {
                 if (friend != peer) return answer("invalid")
-                if (game != null && game?.position?.winner == null) return answer("busy")
+                val boardGame = readGame(body) ?: return answer("invalid")
+                if ((kind == "invite") != (boardGame == BoardGame.GOMOKU)) return answer("invalid")
+                if (hasLiveMatch()) return answer("busy")
                 val current = offer
                 if (current != null && current.status in PENDING) {
-                    if (!current.outbound && current.id == id && current.peer == peer) return answer("ok")
+                    if (!current.outbound && current.id == id && current.peer == peer) {
+                        return answer(if (current.game == boardGame) "ok" else "invalid")
+                    }
                     // Simultaneous direct invitations converge on the smaller authenticated EndpointId.
                     if (!(current.outbound && current.type == QijianInviteType.DIRECT && current.peer == peer && peer < (self ?: ""))) return answer("busy")
                 }
-                offer = Offer(id, QijianInviteType.DIRECT, false, now() + INVITE_TTL, QijianInviteStatus.INCOMING, peer)
+                offer = Offer(id, QijianInviteType.DIRECT, false, now() + INVITE_TTL, boardGame, QijianInviteStatus.INCOMING, peer)
                 if (page in setOf(QijianPage.GAMES, QijianPage.DETAIL, QijianPage.FRIENDS, QijianPage.INVITES, QijianPage.INVITE)) page = QijianPage.INVITE
                 return answer("ok")
             }
             "join", "accept" -> {
                 val type = if (kind == "join") QijianInviteType.ROOM else QijianInviteType.DIRECT
+                val boardGame = readGame(body) ?: return answer("invalid")
                 val active = game
                 if (active != null && active.host && active.id == id && active.peer == peer && active.type == type) {
+                    if (boardGame != active.position.game) return answer("invalid")
                     seen(active); return snapshot(active)
                 }
-                if (active != null && active.position.winner == null) return answer("busy")
-                val current = offer?.takeIf { it.outbound && it.id == id && it.type == type && now() < it.until &&
+                if (hasLiveMatch()) return answer("busy")
+                val current = offer?.takeIf { it.outbound && it.id == id && it.type == type && it.game == boardGame && now() < it.until &&
                     (it.status == QijianInviteStatus.WAITING || it.status == QijianInviteStatus.SENDING) } ?: return answer("invalid")
                 if (type == QijianInviteType.DIRECT && (current.peer != peer || friend != peer)) return answer("invalid")
                 current.peer = peer
                 current.status = QijianInviteStatus.STARTED
-                val match = Game(id, peer, true, type)
+                val match = Game(id, peer, true, type, BoardPosition.initial(boardGame))
                 replaceGame(match)
                 page = QijianPage.MATCH
                 return snapshot(match)
             }
             "cancel", "decline" -> {
                 val current = offer
-                if (current?.peer == peer && current.id == id && current.status in PENDING &&
+                if (current?.peer == peer && current.id == id && current.status in PENDING && current.game == readGame(body) &&
                     ((kind == "cancel" && !current.outbound) || (kind == "decline" && current.outbound))) {
                     current.status = if (kind == "cancel") QijianInviteStatus.CANCELLED else QijianInviteStatus.DECLINED
                 }
                 return answer("ok")
             }
         }
-        val active = game?.takeIf { it.id == id && it.peer == peer } ?: run {
-            val finished = previousFinish?.takeIf { it.id == id && it.peer == peer }
+        val boardGame = readGame(body) ?: return answer("invalid")
+        val active = game?.takeIf { it.id == id && it.peer == peer && it.position.game == boardGame } ?: run {
+            val finished = previousFinish?.takeIf { it.id == id && it.peer == peer && it.position.game == boardGame }
             return if (finished != null && kind in setOf("sync", "move", "resign")) snapshot(finished) else answer("invalid")
         }
         return when (kind) {
             "snapshot" -> {
                 if (active.host) return answer("invalid")
-                val next = readPosition(body, id) ?: return answer("invalid")
+                val next = readPosition(body, id, boardGame) ?: return answer("invalid")
                 update(active, next); answer("ok")
             }
             // A ping is not a confirmed snapshot: the guest stays locked until sync returns.
@@ -578,7 +673,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 val pos = active.position
                 if (body.optInt("rev", -1) == pos.revision) {
                     val next = when (kind) {
-                        "move" -> pos.play(2, body.optInt("cell", -1))
+                        "move" -> (body.opt("cell") as? Int)?.let { pos.play(2, it) }
                         "resign" -> pos.resign(2)
                         else -> null
                     }
@@ -595,61 +690,90 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         mutableState.value = QijianState(page, ready, player, friend, online,
             pairCode?.toString(), pairing?.peer, pairing?.confirmed == true,
             offer?.let {
-                val code = if (player != null && it.type == QijianInviteType.ROOM && it.outbound && it.status == QijianInviteStatus.WAITING) Code(ROOM, player, it.id).toString() else null
-                QijianInvitation(it.type, it.status, code, it.peer, it.until)
+                val code = if (player != null && it.type == QijianInviteType.ROOM && it.outbound && it.status == QijianInviteStatus.WAITING) {
+                    QijianCode(player, it.id, it.game).toString()
+                } else null
+                QijianInvitation(it.game, it.type, it.status, code, it.peer, it.until)
             },
-            game?.let {
-                val p = it.position
-                val result = when (p.winner) { null -> null; 0 -> QijianResult.DRAW; it.myStone -> QijianResult.WIN; else -> QijianResult.LOSS }
-                val connection = when {
-                    result != null || (ready && it.connected) -> QijianConnection.ONLINE
-                    now() - it.lastSeen >= 20_000 -> QijianConnection.LOST
-                    else -> QijianConnection.RECONNECTING
-                }
-                val reason = when {
-                    p.resigned == it.myStone -> "你已认输。"
-                    p.resigned != null -> "好友已认输。"
-                    p.winner == 0 -> "棋盘已下满，双方均未连成五子。"
-                    p.winner != null -> "${if (p.winner == 1) "黑" else "白"}棋连成五子或以上。"
-                    else -> null
-                }
-                QijianMatch(p.board, it.myStone, p.turn, p.moves.lastOrNull(), p.winning, result, connection, it.candidate, it.pending, p.moves.size, reason)
-            }, message, pairCalling,
+            aiGame?.let { it.position.toMatch(HUMAN_STONE, QijianConnection.LOCAL, it.candidate, difficulty = it.difficulty) }
+                ?: game?.let {
+                    val connection = when {
+                        it.position.winner != null || (ready && it.connected) -> QijianConnection.ONLINE
+                        now() - it.lastSeen >= 20_000 -> QijianConnection.LOST
+                        else -> QijianConnection.RECONNECTING
+                    }
+                    it.position.toMatch(it.myStone, connection, it.candidate, it.pending)
+                },
+            message, pairCalling, selectedGame, selectedDifficulty,
         )
     }
 
+    private fun BoardPosition.toMatch(
+        myStone: Int,
+        connection: QijianConnection,
+        candidate: Int?,
+        pending: Boolean = false,
+        difficulty: AiDifficulty? = null,
+    ): QijianMatch {
+        val result = when (winner) {
+            null -> null
+            0 -> QijianResult.DRAW
+            myStone -> QijianResult.WIN
+            else -> QijianResult.LOSS
+        }
+        val reason = when {
+            resigned == myStone -> "你已认输。"
+            resigned != null -> "好友已认输。"
+            winner == null -> null
+            game == BoardGame.REVERSI -> "双方均无合法落点，按场上棋子数结算。"
+            game == BoardGame.TIC_TAC_TOE -> when (winner) {
+                0 -> "棋盘已下满，双方均未连成三子。"
+                1 -> "叉方连成三子。"
+                else -> "圈方连成三子。"
+            }
+            game == BoardGame.CONNECT_FOUR -> if (winner == 0) "棋盘已下满，双方均未连成四子。"
+                else "${if (winner == 1) "红" else "黄"}方连成四子。"
+            game == BoardGame.XIANGQI -> when (xiangqiEnd) {
+                XiangqiEnd.CHECKMATE -> "将死，${if (winner == 1) "红" else "黑"}方获胜。"
+                XiangqiEnd.STALEMATE -> "困毙，无合法走法的一方判负。"
+                XiangqiEnd.REPETITION -> "同一局面第三次出现，判和。"
+                XiangqiEnd.PERPETUAL_CHECK -> "单方长将，长将方判负。"
+                XiangqiEnd.MOVE_LIMIT -> "达到棋局步数上限，判和。"
+                null -> null
+            }
+            winner == 0 -> "棋盘已下满，双方均未连成五子。"
+            else -> "${if (winner == 1) "黑" else "白"}棋连成五子或以上。"
+        }
+        return QijianMatch(game, board, legalMoves, passed, myStone, turn, moves.lastOrNull(),
+            winning, result, connection, candidate, pending, moves.size, reason, difficulty, inCheck)
+    }
+
     private companion object {
-        const val PAIR = "QJ-P1"
-        const val ROOM = "QJ-G1"
+        const val HUMAN_STONE = 1
+        const val AI_STONE = 2
         const val CODE_TTL = 5 * 60_000L
         const val INVITE_TTL = 30_000L
         const val OPEN_TTL = 60_000L
         val PENDING = setOf(QijianInviteStatus.SENDING, QijianInviteStatus.WAITING, QijianInviteStatus.INCOMING, QijianInviteStatus.OPENING)
-        val PEER = Regex("[0-9a-f]{64}")
-        val TOKEN = Regex("[0-9a-f]{32}")
         fun now() = System.currentTimeMillis()
         fun token() = UUID.randomUUID().toString().replace("-", "")
         fun packet(kind: String, id: String = "") = JSONObject().put("kind", kind).put("id", id)
+        fun gamePacket(kind: String, id: String, game: BoardGame) = packet(kind, id).put("game", game.wireId)
         fun answer(status: String) = JSONObject().put("status", status)
         fun parse(text: String) = runCatching { JSONObject(text) }.getOrNull()
-        fun decode(text: String, prefix: String): Code? {
-            if (text.length > 256) return null
-            val parts = text.trim().split('.')
-            if (parts.size != 3 || parts[0] != prefix || !PEER.matches(parts[1]) || !TOKEN.matches(parts[2])) return null
-            return Code(prefix, parts[1], parts[2])
-        }
-        fun codeError(text: String, expected: String): String = when {
-            expected == PAIR && text.trimStart().startsWith("$ROOM.") -> "这是游戏邀请码，请在加入好友房间时使用。"
-            expected == ROOM && text.trimStart().startsWith("$PAIR.") -> "这是配对码，请在添加好友时使用。"
-            else -> if (expected == PAIR) "配对码无效，请核对后重试。" else "游戏邀请码无效，请核对后重试。"
-        }
-        fun snapshot(game: Game, kind: String = "position"): JSONObject = packet(kind, game.id)
+
+        // Only messages from legacy Gomoku may omit the game. An explicit unknown value never falls back.
+        fun readGame(body: JSONObject): BoardGame? = if (!body.has("game")) BoardGame.GOMOKU
+            else (body.opt("game") as? String)?.let(BoardGame::fromWire)
+
+        fun snapshot(game: Game, kind: String = "position"): JSONObject = gamePacket(kind, game.id, game.position.game)
             .put("moves", JSONArray(game.position.moves)).put("resigned", game.position.resigned ?: 0)
-        fun readPosition(body: JSONObject, id: String): GomokuPosition? {
-            if (body.optString("kind") !in setOf("position", "snapshot") || body.optString("id") != id) return null
-            val array = body.optJSONArray("moves")?.takeIf { it.length() <= GomokuPosition.CELLS } ?: return null
-            val resigned = body.optInt("resigned", -1).takeIf { it in 0..2 } ?: return null
-            return GomokuPosition.restore(List(array.length()) { array.optInt(it, -1) }, resigned.takeIf { it != 0 })
+        fun readPosition(body: JSONObject, id: String, game: BoardGame): BoardPosition? {
+            if (body.optString("kind") !in setOf("position", "snapshot") || body.optString("id") != id || readGame(body) != game) return null
+            val array = body.optJSONArray("moves")?.takeIf { it.length() <= game.maxMoves } ?: return null
+            val resigned = (body.opt("resigned") as? Int)?.takeIf { it in 0..2 } ?: return null
+            val moves = List(array.length()) { array.opt(it) as? Int ?: return null }
+            return BoardPosition.restore(game, moves, resigned.takeIf { it != 0 })
         }
     }
 }
