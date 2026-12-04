@@ -678,9 +678,7 @@ private fun AiSetup(state: QijianState, dispatch: (QijianAction) -> Unit, naviga
                 )
             }
         }
-        QMeta(if (game == BoardGame.GOMOKU && state.aiDifficulty == AiDifficulty.HARD) {
-            "会算连续冲四，也会尝试提前拆掉你的杀法。"
-        } else state.aiDifficulty.description)
+        QMeta(state.aiDifficulty.description(game))
     }
     val available = state.canStartAi()
     QButton("开始对局", Modifier.fillMaxWidth(), enabled = available) { dispatch(QijianAction.StartAi) }

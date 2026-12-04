@@ -17,6 +17,7 @@ internal data class BoardPosition private constructor(
     val passed: Int? = null,
     val xiangqiEnd: XiangqiEnd? = null,
     private val xiangqiHistory: XiangqiPly? = null,
+    private val reversi: ReversiBoard? = null,
 ) {
     private data class XiangqiPly(val board: List<Int>, val turn: Int, val inCheck: Boolean, val previous: XiangqiPly?)
 
@@ -27,11 +28,12 @@ internal data class BoardPosition private constructor(
         if (winner != null) emptySet() else Collections.unmodifiableSet(when (game) {
             BoardGame.XIANGQI -> XiangqiRules.legalMoves(board, turn)
             BoardGame.CONNECT_FOUR -> (0 until game.width).mapNotNullTo(linkedSetOf(), ::dropIn)
-            else -> board.indices.filterTo(linkedSetOf()) {
-                board[it] == 0 && (game != BoardGame.REVERSI || reversiFlips(board, game.width, turn, it).isNotEmpty())
-            }
+            BoardGame.REVERSI -> linkedSetOf<Int>().apply { reversiBoard.legal(turn).forEachReversiCell { add(it) } }
+            else -> board.indices.filterTo(linkedSetOf()) { board[it] == 0 }
         })
     }
+
+    internal val reversiBoard: ReversiBoard get() = checkNotNull(reversi)
 
     private fun dropIn(column: Int): Int? = (game.height - 1 downTo 0)
         .firstOrNull { board[it * game.width + column] == 0 }?.let { it * game.width + column }
@@ -40,45 +42,43 @@ internal data class BoardPosition private constructor(
         if (winner != null || stone != turn) return null
         if (game == BoardGame.XIANGQI) return playXiangqi(index)
         if (index !in board.indices || board[index] != 0) return null
+        if (game == BoardGame.REVERSI) return playReversi(stone, index)
         if (game == BoardGame.CONNECT_FOUR && dropIn(index % game.width) != index) return null
         val nextBoard = board.toMutableList()
         nextBoard[index] = stone
         val nextMoves = Collections.unmodifiableList(moves + index)
+        val target = when (game) {
+            BoardGame.GOMOKU -> 5
+            BoardGame.CONNECT_FOUR -> 4
+            else -> 3
+        }
+        val line = lineThrough(nextBoard, game.width, game.height, index, stone, target)
+        return copy(
+            board = Collections.unmodifiableList(nextBoard), moves = nextMoves, turn = 3 - stone,
+            winner = if (line.isNotEmpty()) stone else if (nextMoves.size == game.maxMoves) 0 else null,
+            winning = Collections.unmodifiableList(line),
+        )
+    }
+
+    private fun playReversi(stone: Int, index: Int): BoardPosition? {
+        val next = reversiBoard.play(stone, index) ?: return null
+        val nextMoves = Collections.unmodifiableList(moves + index)
         val opponent = 3 - stone
-        val size = game.width
-
-        if (game != BoardGame.REVERSI) {
-            val target = when (game) {
-                BoardGame.GOMOKU -> 5
-                BoardGame.CONNECT_FOUR -> 4
-                else -> 3
-            }
-            val line = lineThrough(nextBoard, game.width, game.height, index, stone, target)
-            return copy(
-                board = Collections.unmodifiableList(nextBoard), moves = nextMoves, turn = opponent,
-                winner = if (line.isNotEmpty()) stone else if (nextMoves.size == game.maxMoves) 0 else null,
-                winning = Collections.unmodifiableList(line),
-            )
+        val snapshot = next.cells
+        if (next.legal(opponent) != 0L) {
+            return copy(board = snapshot, moves = nextMoves, turn = opponent, passed = null, reversi = next)
         }
-
-        val flips = reversiFlips(board, size, stone, index)
-        if (flips.isEmpty()) return null
-        for (cell in flips) nextBoard[cell] = stone
-        val snapshot = Collections.unmodifiableList(nextBoard)
-        if (hasReversiMove(snapshot, size, opponent)) {
-            return copy(board = snapshot, moves = nextMoves, turn = opponent, passed = null)
+        if (next.legal(stone) != 0L) {
+            return copy(board = snapshot, moves = nextMoves, turn = stone, passed = opponent, reversi = next)
         }
-        if (hasReversiMove(snapshot, size, stone)) {
-            return copy(board = snapshot, moves = nextMoves, turn = stone, passed = opponent)
-        }
-        val black = snapshot.count { it == 1 }
-        val white = snapshot.count { it == 2 }
+        val black = java.lang.Long.bitCount(next.black)
+        val white = java.lang.Long.bitCount(next.white)
         val winningSide = when {
             black > white -> 1
             white > black -> 2
             else -> 0
         }
-        return copy(board = snapshot, moves = nextMoves, turn = opponent, winner = winningSide, passed = null)
+        return copy(board = snapshot, moves = nextMoves, turn = opponent, winner = winningSide, passed = null, reversi = next)
     }
 
     private fun playXiangqi(move: Int): BoardPosition? {
@@ -118,23 +118,23 @@ internal data class BoardPosition private constructor(
 
     companion object {
         private val lineDirections = listOf(1 to 0, 0 to 1, 1 to 1, 1 to -1)
-        private val reversiDirections = lineDirections + lineDirections.map { (dx, dy) -> -dx to -dy }
 
         fun initial(game: BoardGame): BoardPosition {
             if (game == BoardGame.XIANGQI) {
                 val board = Collections.unmodifiableList(XiangqiRules.initial())
                 return BoardPosition(game, board, emptyList(), 1, xiangqiHistory = XiangqiPly(board, 1, false, null))
             }
-            val size = game.width
-            val board = MutableList(game.cells) { 0 }
             if (game == BoardGame.REVERSI) {
+                val size = game.width
                 val high = size / 2
                 val low = high - 1
-                board[low * size + low] = 2
-                board[high * size + high] = 2
-                board[high * size + low] = 1
-                board[low * size + high] = 1
+                val layout = ReversiBoard(
+                    black = (1L shl (high * size + low)) or (1L shl (low * size + high)),
+                    white = (1L shl (low * size + low)) or (1L shl (high * size + high)),
+                )
+                return BoardPosition(game, layout.cells, emptyList(), 1, reversi = layout)
             }
+            val board = MutableList(game.cells) { 0 }
             return BoardPosition(game, Collections.unmodifiableList(board), emptyList(), 1)
         }
 
@@ -167,26 +167,91 @@ internal data class BoardPosition private constructor(
             return emptyList()
         }
 
-        private fun hasReversiMove(board: List<Int>, size: Int, stone: Int): Boolean =
-            board.indices.any { board[it] == 0 && reversiFlips(board, size, stone, it).isNotEmpty() }
+    }
+}
 
-        private fun reversiFlips(board: List<Int>, size: Int, stone: Int, index: Int): List<Int> = buildList {
-            val opponent = 3 - stone
-            for ((dx, dy) in reversiDirections) {
-                var x = index % size + dx
-                var y = index / size + dy
-                val ray = mutableListOf<Int>()
-                while (x in 0 until size && y in 0 until size) {
-                    val cell = y * size + x
-                    if (board[cell] != opponent) {
-                        if (board[cell] == stone) addAll(ray)
-                        break
-                    }
-                    ray += cell
-                    x += dx
-                    y += dy
-                }
+/** 8x8 Reversi rules shared by play, replay and AI, with each cell at its board index. */
+internal data class ReversiBoard(val black: Long, val white: Long) {
+    val occupied: Long get() = black or white
+    val empty: Long get() = occupied.inv()
+    fun disks(side: Int): Long = if (side == 1) black else white
+
+    val cells: List<Int> get() = object : AbstractList<Int>(), java.util.RandomAccess {
+        override val size get() = 64
+        override fun get(index: Int): Int {
+            if (index !in 0 until size) throw IndexOutOfBoundsException(index.toString())
+            val bit = 1L shl index
+            return when {
+                black and bit != 0L -> 1
+                white and bit != 0L -> 2
+                else -> 0
             }
         }
+    }
+
+    private val blackMoves by lazy(LazyThreadSafetyMode.PUBLICATION) { legal(black, white) }
+    private val whiteMoves by lazy(LazyThreadSafetyMode.PUBLICATION) { legal(white, black) }
+    fun legal(side: Int): Long = if (side == 1) blackMoves else whiteMoves
+
+    private fun legal(own: Long, foe: Long): Long {
+        var destinations = 0L
+        for (direction in 0..7) {
+            var ray = shift(own, direction) and foe
+            // At most six opposing disks fit between the two ends of a bracket.
+            repeat(5) { ray = ray or (shift(ray, direction) and foe) }
+            destinations = destinations or shift(ray, direction)
+        }
+        return destinations and empty
+    }
+
+    fun play(side: Int, index: Int): ReversiBoard? {
+        val move = 1L shl index
+        // Use the same stepping as legal() to collect only the bracketed disks.
+        val own = disks(side)
+        val foe = disks(3 - side)
+        var flips = 0L
+        for (direction in 0..7) {
+            var next = shift(move, direction)
+            var ray = 0L
+            while (next and foe != 0L) {
+                ray = ray or next
+                next = shift(next, direction)
+            }
+            if (next and own != 0L) flips = flips or ray
+        }
+        if (flips == 0L) return null
+        val nextOwn = own or move or flips
+        val nextFoe = foe xor flips
+        return if (side == 1) ReversiBoard(nextOwn, nextFoe) else ReversiBoard(nextFoe, nextOwn)
+    }
+
+    companion object {
+        internal const val LEFT_FILE = 0x0101010101010101L
+        internal const val RIGHT_FILE = LEFT_FILE shl 7
+
+        private fun shift(bits: Long, direction: Int): Long = when (direction) {
+            0 -> (bits and RIGHT_FILE.inv()) shl 1
+            1 -> (bits and LEFT_FILE.inv()) ushr 1
+            2 -> bits shl 8
+            3 -> bits ushr 8
+            4 -> (bits and RIGHT_FILE.inv()) shl 9
+            5 -> (bits and LEFT_FILE.inv()) ushr 9
+            6 -> (bits and LEFT_FILE.inv()) shl 7
+            else -> (bits and RIGHT_FILE.inv()) ushr 7
+        }
+
+        internal fun neighbors(bits: Long, diagonals: Boolean = true): Long {
+            val westEast = shift(bits, 0) or shift(bits, 1)
+            val verticalSource = if (diagonals) bits or westEast else bits
+            return westEast or shift(verticalSource, 2) or shift(verticalSource, 3)
+        }
+    }
+}
+
+internal inline fun Long.forEachReversiCell(visit: (Int) -> Unit) {
+    var rest = this
+    while (rest != 0L) {
+        visit(java.lang.Long.numberOfTrailingZeros(rest))
+        rest = rest and (rest - 1)
     }
 }

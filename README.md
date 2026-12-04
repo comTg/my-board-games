@@ -14,6 +14,17 @@
 - **离线人机：** 在任意游戏详情点「人机对战」，选择简单、普通或困难后开局。你先手，AI 在设备上计算，不用配对、联网或等待中继。离开棋盘可从游戏列表返回；结算后可原难度再来一局，也可更换难度。应用进程退出后不保留本局。
 - **好友联机：** 一方建房并分享邀请，另一方粘贴邀请码即可加入，不必先配对。双方可在不同网络上玩，不需要账号或家庭路由器端口映射。暂不做公开匹配、排行榜、聊天室和换房主。
 
+### 人机难度与开源参考
+
+简单档随机选合法走法。普通档重在眼前的攻防，困难档使用更深的搜索；黑白棋、四子棋和中国象棋设有节点预算，避免手机一直计算。以下是算法参考；本项目独立实现，不引入上游引擎、代码或权重。
+
+| 游戏 | 普通 | 困难 | 参考 |
+| --- | --- | --- | --- |
+| 黑白棋 | 抢角、限制对手落点，避免暴露不稳定棋子 | 搜得更深，短残局尝试算到双方都不能落子 | [Edax](https://github.com/abulmo/edax-reversi) 的行动力、稳定子和残局搜索 |
+| 井字棋 | 会连三或挡三，对更远的双威胁不一定有解 | 完整搜索；初始局面下不会输 | [AIMA Python](https://github.com/aimacode/aima-python/blob/master/aima/games.py) 的限深搜索与完整极小极大 |
+| 四子棋 | 会拦截连四，并避免替对手垫出制胜落点 | 搜索更远的多重威胁，短残局尝试算到终局 | [Pascal Pons Connect 4 Solver](https://github.com/PascalPons/connect4) 的重力威胁剪枝与局面缓存 |
+| 中国象棋 | 短搜索，按子力、站位和将军等因素选棋 | 迭代加深，在搜索边界继续检查吃子与应将；仍按本应用规则裁决长将和重复局面 | [Pikafish](https://github.com/official-pikafish/Pikafish/blob/master/src/search.cpp) 的迭代加深和静态搜索（quiescence search） |
+
 ## 二、技术选型与中继
 
 | 部分 | 方案 |
@@ -47,8 +58,8 @@
 
 - 构建需要 JDK 17、Android SDK 36、NDK `28.2.13676358`（r28c）、Rust 和 `cargo-ndk`。用 Android Studio 配置 SDK，或设置 `ANDROID_HOME`；将 JDK、Rust 和 `cargo-ndk` 加入构建环境。
 - 首次准备：`rustup target add aarch64-linux-android`、`cargo install cargo-ndk --version 4.1.2 --locked`。在 Windows 执行 `.\gradlew.bat :app:assembleDebug`，默认产物为 `app/build/outputs/apk/debug/app-debug.apk`（`arm64-v8a`）。使用 x86_64 模拟器时先执行 `rustup target add x86_64-linux-android`，再用 `-PandroidAbis=x86_64` 构建；要让同一个 APK 兼容真机和模拟器，用 `-PandroidAbis=arm64-v8a,x86_64`。
-- 自动测试：`cargo test --manifest-path native/Cargo.toml --locked` 覆盖临时 TLS 中继上的回显和对局传输；`./gradlew.bat :app:testDebugUnitTest` 覆盖五款游戏的规则、快照回放、邀请码格式及 AI 合法走法。
-- 离线模拟器验收：`python -I .claude/skills/run-my-board-games/driver.py solo` 验证五子棋、黑白棋和井字棋；`python -I .claude/skills/run-my-board-games/driver.py solo-new` 验证四子棋和中国象棋。两个模式都在断网模拟器上验证三档人机开局、应手和结算。
+- 自动测试：`cargo test --manifest-path native/Cargo.toml --locked` 覆盖临时 TLS 中继上的回显和对局传输；`./gradlew.bat :app:testDebugUnitTest` 覆盖五款游戏的规则、快照回放、邀请码格式、AI 合法走法和难度战术回归。
+- 离线模拟器验收：`python -I .claude/skills/run-my-board-games/driver.py solo` 验证黑白棋、井字棋三档，以及五子棋简单／困难档和难度切换；`python -I .claude/skills/run-my-board-games/driver.py solo-new` 验证四子棋和中国象棋三档。两个模式都在断网模拟器上检查开局、AI 应手和认输结算。
 - 联机模拟器验收：运行同一驱动的 `play`、`games`、`games-new`，分别验证五子棋、黑白棋和井字棋、四子棋和中国象棋。三种模式都用默认 IP 中继连接两台 Android 模拟器。
 - 真机游戏验收：两部手机装同版 APK；在「好友」用配对码互相确认，再邀请并下完一局；另从任意游戏详情创建邀请码房间。分别检查 Wi-Fi＋移动数据、前后台与切网恢复，以及两端胜负、认输和最终棋盘一致。
 - IP、域名和强制仅中继的回显仍从「联机诊断」验证：一台建房分享，另一台粘贴旧邀请码并回显；检查两端路径采样。回显结束或取消后要重建房间。

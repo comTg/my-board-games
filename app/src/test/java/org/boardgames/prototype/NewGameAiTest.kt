@@ -1,6 +1,7 @@
 package org.boardgames.prototype
 
 import java.util.concurrent.CancellationException
+import kotlin.math.abs
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -66,6 +67,21 @@ class NewGameAiTest {
         assertTrue(forcesWin(hard, position.turn, 2, checkmate))
     }
 
+    @Test fun hardXiangqiAvoidsAFalseMaterialGainFromAnUnsettledExchange() {
+        val position = restore(BoardGame.XIANGQI, listOf(
+            7445, 2830, 6366, 654, 7372, 566, 5633, 2346, 5087, 737, 8090, 1738,
+            7989, 2539, 7901, 2257, 5952, 673, 5833, 1543, 6616, 3911, 7273, 2191,
+        ))
+        val side = position.turn
+        val normal = afterAi(position, AiDifficulty.NORMAL)
+        val hard = afterAi(position, AiDifficulty.HARD)
+        // The tempting horse capture is answered by a cannon taking a chariot elsewhere.
+        assertEquals(410, material(normal, side))
+        assertEquals(-490, material(checkNotNull(normal.play(normal.turn, 1792)), side))
+        assertTrue(exchangeValue(normal, side, 4) < 0)
+        assertTrue(exchangeValue(hard, side, 4) >= 0)
+    }
+
     @Test fun newGameSearchesPropagateCancellationAfterStarting() {
         for (game in listOf(BoardGame.CONNECT_FOUR, BoardGame.XIANGQI)) {
             var checks = 0
@@ -83,6 +99,25 @@ class NewGameAiTest {
         val move = BoardAi.chooseMove(position, difficulty)
         assertNotNull(move)
         return checkNotNull(position.play(position.turn, checkNotNull(move)))
+    }
+
+    private val materialValues = intArrayOf(0, 0, 120, 120, 410, 900, 450, 100)
+
+    private fun material(position: BoardPosition, side: Int): Int = position.board.sumOf { piece ->
+        val value = materialValues[abs(piece)]
+        if (XiangqiRules.side(piece) == side) value else -value
+    }
+
+    // Small independent oracle: enumerate captures and evasions using the full rule move list.
+    private fun exchangeValue(position: BoardPosition, side: Int, plies: Int): Int {
+        position.winner?.let { return if (it == 0) 0 else if (it == side) 100_000 else -100_000 }
+        val current = material(position, side)
+        if (plies == 0) return current
+        val continuations = position.legalMoves.asSequence()
+            .filter { position.inCheck || position.board[XiangqiRules.to(it)] != 0 }
+            .map { exchangeValue(checkNotNull(position.play(position.turn, it)), side, plies - 1) }
+        val outcomes = if (position.inCheck) continuations else continuations + current
+        return if (position.turn == side) outcomes.max() else outcomes.min()
     }
 
     private fun forcesWin(

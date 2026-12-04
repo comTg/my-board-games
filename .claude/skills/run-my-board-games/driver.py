@@ -422,14 +422,14 @@ def solo(a):
         a.click("确认认输")
         a.wait_text("AI 赢了")
 
-    cases = (
-        ("gomoku", "进入棋桌", "简单", 7, 7),
-        ("reversi", "黑白棋", "普通", 3, 2),
-        ("tic-tac-toe", "井字棋", "困难", 1, 1),
-    )
-    for game, entry, difficulty, column, row in cases:
-        a.click(entry)
-        a.click("人机对战")
+    cases = [("gomoku", "五子棋", "简单", 7, 7)]
+    for game, title, column, row in (("reversi", "黑白棋", 3, 2), ("tic-tac-toe", "井字棋", 1, 1)):
+        cases.extend((game, title, difficulty, column, row) for difficulty in ("简单", "普通", "困难"))
+    for game, title, difficulty, column, row in cases:
+        a.click_scrolled("进入棋桌" if game == "gomoku" else title)
+        a.wait_text(f"{title}棋桌")
+        a.click_scrolled("人机对战")
+        a.wait_text(f"{title} · 人机对战")
         if game == "gomoku":
             a.wait_selected("普通")
         a.click(difficulty)
@@ -464,7 +464,11 @@ def solo(a):
             if text(a.board(2, game)) != position:
                 raise DriverError("返回本地对局后，棋盘的手数或最近一手发生变化")
 
+        if game != "gomoku" and difficulty == "困难":
+            a.screenshot(f"solo-{game}-match.png")
         resign()
+        if game != "gomoku" and difficulty == "困难":
+            a.screenshot(f"solo-{game}-result.png")
         if game == "gomoku":
             a.screenshot("solo-result.png")
             a.click("再来一局")
@@ -486,11 +490,11 @@ def solo(a):
             a.screenshot("solo-hard-gomoku.png")
             resign()
 
-        a.adb("shell", "input", "keyevent", "KEYCODE_BACK")
-        a.wait_text("进入棋桌")
+        a.click_scrolled("回游戏列表")
+        print(f"通过：{title} · {difficulty}，预选确认、离线 AI 应手与认输结算。", flush=True)
 
     a.wait_offline()
-    print("通过：三款棋预选后隔一秒再点确认、AI 应手与认输；五子棋验证改选不落子、按钮确认、续局、重开和换难度。", flush=True)
+    print("通过：黑白棋和井字棋三档验收；五子棋验证改选、续局、重开和换难度。测试 AVD 仍无活动的默认网络。", flush=True)
 
 
 def solo_new(a):

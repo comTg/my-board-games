@@ -123,7 +123,9 @@ class XiangqiRulesTest {
         checkMoves(board, 1, at(1, 1), at(1, 4))
         checkMoves(board, 1, at(9, 4), at(9, 5))
         assertTrue(rules.hasLegalMove(board, 1))
-        for (move in rules.legalMoves(board, 1)) assertFalse(rules.inCheck(rules.apply(board, move), 1))
+        val evasions = rules.legalMoves(board, 1)
+        for (move in evasions) assertFalse(rules.inCheck(rules.apply(board, move), 1))
+        assertEquals(setOf(mv(1, 1, 1, 4)), rules.legalMoves(board, 1, capturesOnly = true))
     }
 
     @Test fun cannonCheckCanBeBrokenByRemovingItsScreenOrAddingASecond() {

@@ -3,6 +3,7 @@ package org.boardgames.prototype
 import java.util.concurrent.CancellationException
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
@@ -52,6 +53,29 @@ class BoardAiTest {
         assertEquals(2, afterPass.play(afterPass.turn, move)?.winner)
     }
 
+    @Test fun normalAndHardTicTacToeWinOrBlockImmediately() {
+        val win = checkNotNull(BoardPosition.restore(BoardGame.TIC_TAC_TOE, listOf(0, 3, 1, 4), null))
+        val block = checkNotNull(BoardPosition.restore(BoardGame.TIC_TAC_TOE, listOf(0, 4, 1), null))
+        for (difficulty in listOf(AiDifficulty.NORMAL, AiDifficulty.HARD)) {
+            assertEquals(2, BoardAi.chooseMove(win, difficulty))
+            assertEquals(2, BoardAi.chooseMove(block, difficulty))
+        }
+    }
+
+    @Test fun hardTicTacToePreventsAnOppositeCornerForkThatNormalMisses() {
+        val position = checkNotNull(BoardPosition.restore(BoardGame.TIC_TAC_TOE, listOf(0, 4, 8), null))
+        fun canForceWin(p: BoardPosition): Boolean {
+            p.winner?.let { return it == 1 }
+            val children = p.legalMoves.asSequence().map { checkNotNull(p.play(p.turn, it)) }
+            return if (p.turn == 1) children.any(::canForceWin) else children.all(::canForceWin)
+        }
+        fun after(difficulty: AiDifficulty): BoardPosition = checkNotNull(
+            position.play(position.turn, checkNotNull(BoardAi.chooseMove(position, difficulty))),
+        )
+        assertTrue(canForceWin(after(AiDifficulty.NORMAL)))
+        assertFalse(canForceWin(after(AiDifficulty.HARD)))
+    }
+
     @Test fun hardTicTacToeNeverLosesAgainstAnyOpponentMoveSequence() {
         fun visit(position: BoardPosition, ai: Int) {
             val winner = position.winner
@@ -64,6 +88,22 @@ class BoardAiTest {
             for (move in moves) visit(position.play(position.turn, move)!!, ai)
         }
         for (ai in 1..2) visit(BoardPosition.initial(BoardGame.TIC_TAC_TOE), ai)
+    }
+
+    @Test fun exhaustingTheBudgetKeepsTheLastFullySearchedMove() {
+        val position = BoardPosition.initial(BoardGame.TIC_TAC_TOE)
+        val search = BoardSearch(
+            side = position.turn,
+            checkCancelled = {},
+            orderedMoves = { it.legalMoves.sorted() },
+            evaluate = {
+                if (it.moves.size == 1) (if (it.board[4] == 1) 10 else 0)
+                else if (it.board[4] == 1) -10 else 5
+            },
+            nodeBudget = 27,
+        )
+        // Depth 1 prefers center. Depth 2 has time to prefer a corner but not to score the rest.
+        assertEquals(4, search.choose(position, depth = 3))
     }
 
     @Test fun deepSearchCanBeCancelledAfterItStarts() {

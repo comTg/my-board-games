@@ -21,7 +21,7 @@ python -I .claude/skills/run-my-board-games/driver.py solo
 
 只启动一台临时模拟器。确认它是驱动创建的 AVD 后，在首次启动应用前开启飞行模式并关闭 Wi‑Fi 和移动数据，验证没有活动的默认网络；结束时再检查一次。此模式不访问公共中继。离线指模拟器，主机仍可能需要联网下载构建依赖。
 
-分别用简单、普通、困难难度测试五子棋、黑白棋和井字棋：点一下预选，停至少一秒，再点同一处落子；等 AI 应手后检查轮到玩家，再确认认输显示「AI 赢了」。五子棋还检查改选和点已有棋子不会落子、确认按钮、续局、重开及切换到困难档后能连续应手。读取结果目录里的 `solo-difficulty.png`、`solo-match.png`、`solo-result.png` 和 `solo-hard-gomoku.png`。连续冲四的攻守由 JVM 战术单测验证。
+黑白棋和井字棋逐一测试简单、普通、困难；五子棋验证简单档和切换到困难档。点一下预选，停至少一秒，再点同一处落子；等 AI 应手后检查轮到玩家，再确认认输显示「AI 赢了」。五子棋还检查改选和点已有棋子不会落子、确认按钮、续局、重开及困难档连续应手。读取结果目录里的 `solo-difficulty.png`、`solo-match.png`、`solo-result.png`、`solo-hard-gomoku.png` 及黑白棋和井字棋困难档的 `solo-reversi-*.png`、`solo-tic-tac-toe-*.png`。棋力差异与五子棋连续冲四由 JVM 战术单测验证。
 
 ## 新版五子棋双模拟器验收
 

@@ -50,9 +50,9 @@ internal object XiangqiRules {
     fun from(move: Int): Int = move / CELLS
     fun to(move: Int): Int = move % CELLS
 
-    fun legalMoves(board: List<Int>, side: Int): Set<Int> {
+    fun legalMoves(board: List<Int>, side: Int, capturesOnly: Boolean = false): Set<Int> {
         val moves = mutableSetOf<Int>()
-        visitLegalMoves(board, side) { source, target -> moves.add(encode(source, target)) }
+        visitLegalMoves(board, side, capturesOnly) { source, target -> moves.add(encode(source, target)) }
         return moves
     }
 
@@ -90,7 +90,7 @@ internal object XiangqiRules {
         return general < 0 || attacked(cells, general, side)
     }
 
-    private inline fun visitLegalMoves(board: List<Int>, side: Int, visit: (Int, Int) -> Unit) {
+    private inline fun visitLegalMoves(board: List<Int>, side: Int, capturesOnly: Boolean = false, visit: (Int, Int) -> Unit) {
         if (side !in 1..2) return
         val cells = board.toIntArray()
         val general = cells.indexOf(signed(GENERAL, side))
@@ -99,7 +99,9 @@ internal object XiangqiRules {
             val piece = cells[source]
             if (side(piece) != side) continue
             visitDestinations(cells, source, piece, side) { target ->
-                if (keepsGeneralSafe(cells, side, general, source, target)) visit(source, target)
+                if ((!capturesOnly || cells[target] != 0) && keepsGeneralSafe(cells, side, general, source, target)) {
+                    visit(source, target)
+                }
             }
         }
     }
