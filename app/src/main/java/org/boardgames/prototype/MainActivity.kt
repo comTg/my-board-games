@@ -55,8 +55,8 @@ class MainActivity : ComponentActivity() {
         diagnostics = savedInstanceState?.getBoolean("diagnostics") == true
         val clear = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.light(clear, clear),
-            navigationBarStyle = SystemBarStyle.light(clear, 0xAA26362E.toInt()),
+            statusBarStyle = SystemBarStyle.auto(clear, clear),
+            navigationBarStyle = SystemBarStyle.auto(clear, clear),
         )
         setContent {
             // Both modes share the same device identity. Stop one endpoint before opening the other.
@@ -75,7 +75,7 @@ class MainActivity : ComponentActivity() {
             }
             if (diagnostics) {
                 BackHandler { diagnostics = false }
-                MaterialTheme {
+                QijianTheme {
                     val panel by model.friends.collectAsState()
                     if (panel.visible) Friends(model, panel) else Lobby(model, panel.friend != null)
                 }

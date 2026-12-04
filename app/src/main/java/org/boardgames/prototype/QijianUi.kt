@@ -6,10 +6,23 @@ import android.content.Intent
 import android.os.PersistableBundle
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
@@ -25,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
@@ -32,39 +46,104 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 
-internal val QPaper = Color(0xFFF8F9F3)
-internal val QWhite = Color(0xFFFFFEFA)
-internal val QInk = Color(0xFF26362E)
-internal val QMuted = Color(0xFF526359)
-internal val QGreen = Color(0xFF224638)
-internal val QLeaf = Color(0xFFE5EEE1)
-internal val QLine = Color(0xFFDCE4D8)
-internal val QOchre = Color(0xFF984B34)
-private val QWarm = Color(0xFFF6ECE0)
-private val QScheme = lightColorScheme(
-    primary = QGreen, onPrimary = QWhite, secondary = QGreen, onSecondary = QWhite,
-    secondaryContainer = QLeaf, onSecondaryContainer = QGreen, background = QPaper,
-    onBackground = QInk, surface = QWhite, onSurface = QInk, onSurfaceVariant = QMuted,
-    outline = Color(0xFFA9BCAB), outlineVariant = QLine, error = QOchre,
+internal data class QPalette(
+    val paper: Color, val surface: Color, val surface2: Color, val surface3: Color,
+    val ink: Color, val ink2: Color, val muted: Color, val line: Color,
+    val green: Color, val green2: Color, val leaf: Color, val leaf2: Color,
+    val ochre: Color, val ochreSoft: Color, val gold: Color, val onGreen: Color,
+    val shadow: Color, val scheme: ColorScheme,
 )
+
+private val QLight = QPalette(
+    paper = Color(0xFFF6F7F0), surface = Color(0xFFFFFFFF), surface2 = Color(0xFFEFF3EA), surface3 = Color(0xFFE4EBDF),
+    ink = Color(0xFF1C2A23), ink2 = Color(0xFF3B4C43), muted = Color(0xFF62736A), line = Color(0xFFE2E8DE),
+    green = Color(0xFF1D4535), green2 = Color(0xFF2F6B52), leaf = Color(0xFFE2ECE0), leaf2 = Color(0xFFD3E3D3),
+    ochre = Color(0xFF9B4A32), ochreSoft = Color(0xFFF7EBE1), gold = Color(0xFFC79A52), onGreen = Color(0xFFF6FBF5),
+    shadow = Color(0xFF12261C),
+    scheme = lightColorScheme(
+        primary = Color(0xFF1D4535), onPrimary = Color(0xFFF6FBF5), secondary = Color(0xFF1D4535),
+        onSecondary = Color(0xFFF6FBF5), secondaryContainer = Color(0xFFE2ECE0), onSecondaryContainer = Color(0xFF1D4535),
+        background = Color(0xFFF6F7F0), onBackground = Color(0xFF1C2A23), surface = Color(0xFFFFFFFF),
+        onSurface = Color(0xFF1C2A23), surfaceVariant = Color(0xFFEFF3EA), onSurfaceVariant = Color(0xFF62736A),
+        primaryContainer = Color(0xFFE2ECE0), onPrimaryContainer = Color(0xFF1D4535),
+        outline = Color(0xFFA9BCAB), outlineVariant = Color(0xFFE2E8DE), error = Color(0xFF9B4A32),
+        errorContainer = Color(0xFFF7EBE1), onErrorContainer = Color(0xFF9B4A32),
+    ),
+)
+
+private val QDark = QPalette(
+    paper = Color(0xFF0F1512), surface = Color(0xFF18211C), surface2 = Color(0xFF1E2923), surface3 = Color(0xFF25332B),
+    ink = Color(0xFFE9F0EA), ink2 = Color(0xFFC3D0C7), muted = Color(0xFF8A9C91), line = Color(0xFF2A3730),
+    green = Color(0xFF7FCBA6), green2 = Color(0xFF3E8C68), leaf = Color(0xFF1D2E26), leaf2 = Color(0xFF24382E),
+    ochre = Color(0xFFE08E72), ochreSoft = Color(0xFF2A1F1B), gold = Color(0xFFE0B872), onGreen = Color(0xFF08130E),
+    shadow = Color(0xFF000000),
+    scheme = darkColorScheme(
+        primary = Color(0xFF7FCBA6), onPrimary = Color(0xFF08130E), secondary = Color(0xFF7FCBA6),
+        onSecondary = Color(0xFF08130E), secondaryContainer = Color(0xFF1D2E26), onSecondaryContainer = Color(0xFF7FCBA6),
+        background = Color(0xFF0F1512), onBackground = Color(0xFFE9F0EA), surface = Color(0xFF18211C),
+        onSurface = Color(0xFFE9F0EA), surfaceVariant = Color(0xFF1E2923), onSurfaceVariant = Color(0xFF8A9C91),
+        primaryContainer = Color(0xFF1D2E26), onPrimaryContainer = Color(0xFF7FCBA6),
+        outline = Color(0xFF4A5A51), outlineVariant = Color(0xFF2A3730), error = Color(0xFFE08E72),
+        errorContainer = Color(0xFF2A1F1B), onErrorContainer = Color(0xFFE08E72),
+    ),
+)
+
+internal val LocalQ = staticCompositionLocalOf { QLight }
+
+internal val Q: QPalette @Composable get() = LocalQ.current
+
+/** Tinted elevation: the design uses light, coloured shadows instead of 1dp outlines. */
+@Composable
+internal fun Modifier.qShadow(elevation: Dp, shape: Shape): Modifier {
+    val tint = Q.shadow
+    return shadow(elevation, shape, clip = false, ambientColor = tint.copy(alpha = .2f), spotColor = tint.copy(alpha = .26f))
+}
+
+internal object QType {
+    val display = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 36.sp, letterSpacing = (-.5).sp)
+    val title = TextStyle(fontWeight = FontWeight.Bold, fontSize = 21.sp, lineHeight = 28.sp)
+    val headline = TextStyle(fontWeight = FontWeight.Bold, fontSize = 16.sp, lineHeight = 22.sp)
+    val body = TextStyle(fontSize = 14.sp, lineHeight = 20.sp)
+    val caption = TextStyle(fontSize = 13.sp, lineHeight = 19.sp)
+    val label = TextStyle(fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 15.sp, letterSpacing = 1.5.sp)
+    val mono = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp)
+}
+
+/** Board surfaces stay warm in both themes, so they never read the page palette. */
+internal val QBoardLight = Color(0xFFFFFEFA)
+internal val QBoardInk = Color(0xFF1C2A23)
+internal val QBoardGreen = Color(0xFF1D4535)
+internal val QBoardOchre = Color(0xFF9B4A32)
+
+/** The hero and result cards are always dark green, in both themes. */
+private val QHeroInk = Color(0xFFF6FBF5)
+private val QHeroMuted = Color(0xFFD6E6D8)
+private val QHeroBrush = Brush.linearGradient(listOf(Color(0xFF163A2C), Color(0xFF235741), Color(0xFF2F6B52)))
+
 
 private val tabs = listOf(QijianPage.GAMES, QijianPage.FRIENDS, QijianPage.INVITES)
 private fun QijianPage.title() = when (this) {
@@ -89,6 +168,13 @@ private fun QijianPage.parent() = when (this) {
     else -> null
 }
 
+/** Drives the direction of the page transition: deeper pages slide in from the right. */
+private fun QijianPage.depth() = when (this) {
+    QijianPage.GAMES, QijianPage.FRIENDS, QijianPage.INVITES -> 0
+    QijianPage.AI_SETUP, QijianPage.PAIR_CONFIRM, QijianPage.FRIEND_DETAIL -> 2
+    else -> 1
+}
+
 private enum class QDialog { RULES, UNPAIR, CANCEL_PAIR, CANCEL_INVITE, RESIGN, MATCH_MENU }
 
 private fun BoardGame.summary() = when (this) {
@@ -108,6 +194,14 @@ private fun BoardGame.rules() = when (this) {
 }
 
 @Composable
+internal fun QijianTheme(content: @Composable () -> Unit) {
+    val palette = if (isSystemInDarkTheme()) QDark else QLight
+    CompositionLocalProvider(LocalQ provides palette) {
+        MaterialTheme(colorScheme = palette.scheme, content = content)
+    }
+}
+
+@Composable
 internal fun QijianApp(state: QijianState, dispatch: (QijianAction) -> Unit, openDiagnostics: () -> Unit) {
     val page = state.page
     val navigate: (QijianPage) -> Unit = { dispatch(QijianAction.Navigate(it)) }
@@ -116,85 +210,103 @@ internal fun QijianApp(state: QijianState, dispatch: (QijianAction) -> Unit, ope
     val pages = rememberSaveableStateHolder()
     var dialog by rememberSaveable(page) { mutableStateOf<QDialog?>(null) }
     BackHandler(parent != null) { parent?.let(navigate) }
+    val palette = if (isSystemInDarkTheme()) QDark else QLight
 
-    MaterialTheme(colorScheme = QScheme) {
-        Surface(Modifier.fillMaxSize(), color = QPaper) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
-                val pageTitle = when (page) {
-                    QijianPage.DETAIL -> "${state.selectedGame.title}棋桌"
-                    QijianPage.MATCH -> state.match?.game?.title ?: page.title()
-                    QijianPage.INVITE -> if (state.invitation?.type == QijianInviteType.ROOM) "邀请码房间" else page.title()
-                    else -> page.title()
-                }
-                AppBar(page, pageTitle, newInvite, navigate, onMenu = { dialog = QDialog.MATCH_MENU })
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-                    pages.SaveableStateProvider(page.name) {
-                        Column(
-                            Modifier.widthIn(max = if (page == QijianPage.MATCH) 600.dp else 520.dp)
-                                .fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState())
-                                .padding(horizontal = if (page == QijianPage.MATCH) 11.dp else 20.dp)
-                                .padding(top = 6.dp, bottom = 20.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            if (page != QijianPage.PAIR && page != QijianPage.JOIN) {
-                                state.message?.let { Message(it) { dispatch(QijianAction.ClearMessage) } }
-                            }
-                            when (page) {
-                                QijianPage.GAMES -> Games(state, navigate, { dispatch(QijianAction.OpenGame(it)) }, openDiagnostics)
-                                QijianPage.DETAIL -> GameDetail(state, dispatch, navigate) { dialog = QDialog.RULES }
-                                QijianPage.AI_SETUP -> AiSetup(state, dispatch, navigate)
-                                QijianPage.FRIENDS -> FriendsList(state, dispatch, navigate)
-                                QijianPage.PAIR -> PairPage(state, dispatch, navigate)
-                                QijianPage.PAIR_CONFIRM -> PairConfirm(state, dispatch, navigate) { dialog = QDialog.CANCEL_PAIR }
-                                QijianPage.FRIEND_DETAIL -> FriendDetail(state, navigate) { dialog = QDialog.UNPAIR }
-                                QijianPage.INVITES -> InvitesList(state, navigate)
-                                QijianPage.INVITE -> InvitePage(state, dispatch, navigate) { dialog = QDialog.CANCEL_INVITE }
-                                QijianPage.JOIN -> JoinPage(state, dispatch)
-                                QijianPage.MATCH -> QijianMatchPage(state, dispatch, navigate) { dialog = QDialog.RESIGN }
+    CompositionLocalProvider(LocalQ provides palette) {
+        MaterialTheme(colorScheme = palette.scheme) {
+            Surface(Modifier.fillMaxSize(), color = palette.paper) {
+                Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+                    val pageTitle = when (page) {
+                        QijianPage.DETAIL -> "${state.selectedGame.title}棋桌"
+                        QijianPage.MATCH -> state.match?.game?.title ?: page.title()
+                        QijianPage.INVITE -> if (state.invitation?.type == QijianInviteType.ROOM) "邀请码房间" else page.title()
+                        else -> page.title()
+                    }
+                    AppBar(page, pageTitle, newInvite, navigate, onMenu = { dialog = QDialog.MATCH_MENU })
+                    Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                        AnimatedContent(
+                            targetState = page,
+                            transitionSpec = {
+                                val forward = targetState.depth() > initialState.depth()
+                                val same = targetState.depth() == initialState.depth()
+                                val shift = if (forward) 1 else -1
+                                if (same) fadeIn(tween(200)) togetherWith fadeOut(tween(140))
+                                else (slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it / 5 * shift } +
+                                    fadeIn(tween(220))) togetherWith
+                                    (slideOutHorizontally(tween(320, easing = FastOutSlowInEasing)) { -it / 5 * shift } +
+                                        fadeOut(tween(160)))
+                            },
+                            label = "page",
+                        ) { current ->
+                            pages.SaveableStateProvider(current.name) {
+                                Column(
+                                    Modifier.widthIn(max = if (current == QijianPage.MATCH) 600.dp else 520.dp)
+                                        .fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState())
+                                        .padding(horizontal = if (current == QijianPage.MATCH) 11.dp else 20.dp)
+                                        .padding(top = 6.dp, bottom = 20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    if (current != QijianPage.PAIR && current != QijianPage.JOIN) {
+                                        state.message?.let { Message(it) { dispatch(QijianAction.ClearMessage) } }
+                                    }
+                                    when (current) {
+                                        QijianPage.GAMES -> Games(state, navigate, { dispatch(QijianAction.OpenGame(it)) }, openDiagnostics)
+                                        QijianPage.DETAIL -> GameDetail(state, dispatch, navigate) { dialog = QDialog.RULES }
+                                        QijianPage.AI_SETUP -> AiSetup(state, dispatch, navigate)
+                                        QijianPage.FRIENDS -> FriendsList(state, dispatch, navigate)
+                                        QijianPage.PAIR -> PairPage(state, dispatch, navigate)
+                                        QijianPage.PAIR_CONFIRM -> PairConfirm(state, dispatch, navigate) { dialog = QDialog.CANCEL_PAIR }
+                                        QijianPage.FRIEND_DETAIL -> FriendDetail(state, navigate) { dialog = QDialog.UNPAIR }
+                                        QijianPage.INVITES -> InvitesList(state, navigate)
+                                        QijianPage.INVITE -> InvitePage(state, dispatch, navigate) { dialog = QDialog.CANCEL_INVITE }
+                                        QijianPage.JOIN -> JoinPage(state, dispatch)
+                                        QijianPage.MATCH -> QijianMatchPage(state, dispatch, navigate) { dialog = QDialog.RESIGN }
+                                    }
+                                }
                             }
                         }
                     }
+                    if (page in tabs) BottomTabs(page, newInvite, navigate)
                 }
-                if (page in tabs) BottomTabs(page, newInvite, navigate)
             }
-        }
-        dialog?.let { current ->
-            val dismiss = { dialog = null }
-            val room = state.invitation?.type == QijianInviteType.ROOM
-            val local = state.match?.aiDifficulty != null
-            val (title, detail, confirm) = when (current) {
-                QDialog.RULES -> Triple("${state.selectedGame.title}规则", state.selectedGame.rules(), "知道了")
-                QDialog.UNPAIR -> Triple("解除配对？", "解除后不能直接邀请这位好友。此操作仅影响本机，之后可以重新配对。", "解除配对")
-                QDialog.CANCEL_PAIR -> Triple("取消配对？", "这次配对请求将结束。你可以重新发起配对。", "取消配对")
-                QDialog.CANCEL_INVITE -> if (room) Triple("取消房间？", "好友将不能再使用这个邀请码加入。", "取消房间")
-                    else Triple("取消邀请？", "好友将不能再接受这个邀请。", "取消邀请")
-                QDialog.RESIGN -> Triple("确认认输？", "${if (local) "AI" else "对手"}将赢得这盘棋。确认后不能撤销。", "确认认输")
-                QDialog.MATCH_MENU -> Triple("棋局操作", if (local) "回到游戏列表不会判负。可从游戏列表返回当前对局。"
-                    else "回到游戏列表不会判负。可从「邀请」返回当前对局。", "回游戏列表")
+            dialog?.let { current ->
+                val dismiss = { dialog = null }
+                val room = state.invitation?.type == QijianInviteType.ROOM
+                val local = state.match?.aiDifficulty != null
+                val (title, detail, confirm) = when (current) {
+                    QDialog.RULES -> Triple("${state.selectedGame.title}规则", state.selectedGame.rules(), "知道了")
+                    QDialog.UNPAIR -> Triple("解除配对？", "解除后不能直接邀请这位好友。此操作仅影响本机，之后可以重新配对。", "解除配对")
+                    QDialog.CANCEL_PAIR -> Triple("取消配对？", "这次配对请求将结束。你可以重新发起配对。", "取消配对")
+                    QDialog.CANCEL_INVITE -> if (room) Triple("取消房间？", "好友将不能再使用这个邀请码加入。", "取消房间")
+                        else Triple("取消邀请？", "好友将不能再接受这个邀请。", "取消邀请")
+                    QDialog.RESIGN -> Triple("确认认输？", "${if (local) "AI" else "对手"}将赢得这盘棋。确认后不能撤销。", "确认认输")
+                    QDialog.MATCH_MENU -> Triple("棋局操作", if (local) "回到游戏列表不会判负。可从游戏列表返回当前对局。"
+                        else "回到游戏列表不会判负。可从「邀请」返回当前对局。", "回游戏列表")
+                }
+                val action = when (current) {
+                    QDialog.UNPAIR -> QijianAction.Unpair.takeIf { state.friendId != null && !state.busy }
+                    QDialog.CANCEL_PAIR -> QijianAction.CancelPair.takeIf { state.pairPeer != null }
+                    QDialog.CANCEL_INVITE -> QijianAction.CancelInvite.takeIf { state.invitation?.canCancel() == true }
+                    QDialog.RESIGN -> QijianAction.Resign.takeIf { state.match?.canResign() == true && (local || !state.busy) }
+                    else -> null
+                }
+                val destructive = current in listOf(QDialog.UNPAIR, QDialog.CANCEL_PAIR, QDialog.CANCEL_INVITE, QDialog.RESIGN)
+                AlertDialog(
+                    onDismissRequest = { dismiss() }, containerColor = palette.surface,
+                    title = { Text(title, color = palette.ink, style = QType.title) }, text = { QMeta(detail) },
+                    confirmButton = {
+                        QButton(confirm, tone = if (destructive) QTone.DANGER else QTone.PRIMARY,
+                            enabled = !destructive || action != null) {
+                            dismiss()
+                            action?.let(dispatch)
+                            if (current == QDialog.MATCH_MENU) navigate(QijianPage.GAMES)
+                        }
+                    },
+                    dismissButton = if (destructive || current == QDialog.MATCH_MENU) {
+                        { QButton(if (current == QDialog.RESIGN) "继续下棋" else "返回", tone = QTone.GHOST) { dismiss() } }
+                    } else null,
+                )
             }
-            val action = when (current) {
-                QDialog.UNPAIR -> QijianAction.Unpair.takeIf { state.friendId != null && !state.busy }
-                QDialog.CANCEL_PAIR -> QijianAction.CancelPair.takeIf { state.pairPeer != null }
-                QDialog.CANCEL_INVITE -> QijianAction.CancelInvite.takeIf { state.invitation?.canCancel() == true }
-                QDialog.RESIGN -> QijianAction.Resign.takeIf { state.match?.canResign() == true && (local || !state.busy) }
-                else -> null
-            }
-            val destructive = current in listOf(QDialog.UNPAIR, QDialog.CANCEL_PAIR, QDialog.CANCEL_INVITE, QDialog.RESIGN)
-            AlertDialog(
-                onDismissRequest = { dismiss() }, containerColor = QPaper,
-                title = { Text(title, color = QInk) }, text = { QMeta(detail) },
-                confirmButton = {
-                    QButton(confirm, tone = if (destructive) QTone.DANGER else QTone.PRIMARY,
-                        enabled = !destructive || action != null) {
-                        dismiss()
-                        action?.let(dispatch)
-                        if (current == QDialog.MATCH_MENU) navigate(QijianPage.GAMES)
-                    }
-                },
-                dismissButton = if (destructive || current == QDialog.MATCH_MENU) {
-                    { QButton(if (current == QDialog.RESIGN) "继续下棋" else "返回", tone = QTone.GHOST) { dismiss() } }
-                } else null,
-            )
         }
     }
 }
@@ -207,17 +319,17 @@ private fun AppBar(page: QijianPage, title: String, incoming: Boolean, navigate:
         if (parent == null) {
             Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Box(Modifier.size(34.dp).clip(RoundedCornerShape(11.dp)).background(QLeaf), contentAlignment = Alignment.Center) {
-                    QIcon("logo", QGreen)
+                Box(Modifier.size(34.dp).clip(RoundedCornerShape(12.dp)).background(QHeroBrush), contentAlignment = Alignment.Center) {
+                    QIcon("logo", QHeroInk)
                 }
-                Text("棋间", color = QGreen, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Serif, fontSize = 17.sp, letterSpacing = 1.sp)
+                Text("棋间", color = Q.green, style = QType.headline.copy(fontFamily = FontFamily.Serif, letterSpacing = 1.sp))
             }
             QIconButton("mail", if (incoming) "查看邀请，有新邀请" else "查看邀请", badge = incoming) { navigate(QijianPage.INVITES) }
         } else {
             QIconButton("back", "返回") { navigate(parent) }
             Text(title,
-                modifier = Modifier.weight(1f), textAlign = TextAlign.Center, color = QInk, fontWeight = FontWeight.Bold,
-                fontFamily = if (page == QijianPage.MATCH) FontFamily.Serif else FontFamily.Default, fontSize = 16.sp)
+                modifier = Modifier.weight(1f), textAlign = TextAlign.Center, color = Q.ink,
+                style = QType.headline.copy(fontFamily = if (page == QijianPage.MATCH) FontFamily.Serif else FontFamily.Default))
             when {
                 page == QijianPage.MATCH -> QIconButton("more", "棋局操作", onClick = onMenu)
                 page != QijianPage.INVITE && incoming -> QIconButton("mail", "收到新邀请", badge = true) { navigate(QijianPage.INVITE) }
@@ -229,18 +341,19 @@ private fun AppBar(page: QijianPage, title: String, incoming: Boolean, navigate:
 
 @Composable
 private fun BottomTabs(page: QijianPage, incoming: Boolean, navigate: (QijianPage) -> Unit) {
-    HorizontalDivider(color = QLine)
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp).selectableGroup()) {
+    val shape = RoundedCornerShape(24.dp)
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)
+        .qShadow(8.dp, shape).clip(shape).background(Q.surface).padding(5.dp).selectableGroup()) {
         tabs.forEachIndexed { index, tab ->
             val selected = tab == page
             val badge = tab == QijianPage.INVITES && incoming
-            val tone = if (selected) QGreen else QMuted
-            Column(Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(12.dp))
+            val tone = if (selected) Q.green else Q.muted
+            Column(Modifier.weight(1f).heightIn(min = 52.dp).clip(RoundedCornerShape(19.dp))
                 .selectable(selected = selected, role = Role.Tab) { navigate(tab) }
                 .then(if (badge) Modifier.semantics { contentDescription = "邀请，有新邀请" } else Modifier)
                 .padding(vertical = 3.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                Box(Modifier.size(49.dp, 26.dp).clip(CircleShape).background(if (selected) QLeaf else Color.Transparent),
+                Box(Modifier.size(49.dp, 26.dp).clip(CircleShape).background(if (selected) Q.leaf else Color.Transparent),
                     contentAlignment = Alignment.Center) {
                     QIcon(listOf("grid", "friends", "mail")[index], tone)
                     if (badge) Badge(Modifier.align(Alignment.TopEnd).padding(end = 7.dp, top = 2.dp))
@@ -252,14 +365,14 @@ private fun BottomTabs(page: QijianPage, incoming: Boolean, navigate: (QijianPag
 }
 
 @Composable
-private fun Badge(modifier: Modifier = Modifier) = Box(modifier.size(7.dp).background(QOchre, CircleShape))
+private fun Badge(modifier: Modifier = Modifier) = Box(modifier.size(7.dp).background(Q.ochre, CircleShape))
 
 @Composable
 internal fun QIconButton(icon: String, label: String, enabled: Boolean = true, badge: Boolean = false, onClick: () -> Unit) {
     Box(Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }, contentAlignment = Alignment.Center) {
-        QIcon(icon, if (enabled) QGreen else QMuted.copy(alpha = .5f))
+        QIcon(icon, if (enabled) Q.green else Q.muted.copy(alpha = .5f))
         if (badge) Badge(Modifier.align(Alignment.TopEnd).padding(top = 8.dp, end = 8.dp))
     }
 }
@@ -267,31 +380,31 @@ internal fun QIconButton(icon: String, label: String, enabled: Boolean = true, b
 @Composable
 internal fun QHeading(title: String, subtitle: String? = null) {
     Column(Modifier.padding(top = 4.dp, bottom = 7.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(title, Modifier.semantics { heading() }, fontWeight = FontWeight.Bold, fontSize = 28.sp, lineHeight = 37.sp, color = QInk)
+        Text(title, Modifier.semantics { heading() }, color = Q.ink, style = QType.display)
         subtitle?.let { QMeta(it) }
     }
 }
 
 @Composable
-internal fun QMeta(text: String, modifier: Modifier = Modifier, color: Color = QMuted, center: Boolean = false) {
-    Text(text, modifier, color = color, fontSize = 14.sp, lineHeight = 20.sp,
+internal fun QMeta(text: String, modifier: Modifier = Modifier, color: Color = Color.Unspecified, center: Boolean = false) {
+    Text(text, modifier, color = if (color == Color.Unspecified) Q.muted else color, style = QType.body,
         textAlign = if (center) TextAlign.Center else TextAlign.Start)
 }
 
 @Composable
 private fun QTitle(text: String, modifier: Modifier = Modifier) {
-    Text(text, modifier, color = QInk, fontWeight = FontWeight.Bold, fontSize = 17.sp, lineHeight = 23.sp)
+    Text(text, modifier, color = Q.ink, style = QType.headline)
 }
 
 @Composable
-private fun Eyebrow(text: String, color: Color = QMuted) {
-    Text(text, color = color, fontWeight = FontWeight.Bold, fontSize = 10.sp, lineHeight = 15.sp, letterSpacing = 1.5.sp)
+private fun Eyebrow(text: String, color: Color = Color.Unspecified) {
+    Text(text, color = if (color == Color.Unspecified) Q.muted else color, style = QType.label)
 }
 
 @Composable
 internal fun QTag(text: String, quiet: Boolean = false, warm: Boolean = false, dot: Boolean = true) {
-    val tone = if (warm) Color(0xFF754331) else if (quiet) QMuted else QGreen
-    Row(Modifier.background(if (warm) QWarm else if (quiet) Color(0xFFEDF0E9) else QLeaf, CircleShape)
+    val tone = if (warm) Q.ochre else if (quiet) Q.muted else Q.green
+    Row(Modifier.background(if (warm) Q.ochreSoft else if (quiet) Q.surface2 else Q.leaf, CircleShape)
         .padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)) {
         if (dot) Box(Modifier.size(6.dp).background(tone, CircleShape))
@@ -304,26 +417,37 @@ internal enum class QTone { PRIMARY, SECONDARY, OUTLINE, GHOST, DANGER, HERO }
 @Composable
 internal fun QButton(text: String, modifier: Modifier = Modifier, tone: QTone = QTone.PRIMARY,
                      enabled: Boolean = true, icon: String? = null, onClick: () -> Unit) {
-    val shape = if (tone == QTone.HERO) CircleShape else RoundedCornerShape(13.dp)
-    val bg = when (tone) {
-        QTone.PRIMARY -> QGreen
-        QTone.SECONDARY -> QLeaf
-        QTone.OUTLINE, QTone.HERO -> QWhite
-        QTone.GHOST -> Color.Transparent
-        QTone.DANGER -> Color(0xFFF5E9E3)
+    val q = Q
+    val shape = if (tone == QTone.HERO) CircleShape else RoundedCornerShape(15.dp)
+    val container = when {
+        !enabled -> SolidColor(q.surface3)
+        tone == QTone.PRIMARY -> Brush.verticalGradient(listOf(q.green2, q.green))
+        tone == QTone.SECONDARY -> SolidColor(q.leaf)
+        tone == QTone.OUTLINE || tone == QTone.HERO -> SolidColor(q.surface)
+        tone == QTone.GHOST -> SolidColor(Color.Transparent)
+        else -> SolidColor(q.ochreSoft)
     }
-    val fg = when (tone) {
-        QTone.PRIMARY -> QWhite
-        QTone.DANGER -> Color(0xFF8B3827)
-        else -> QGreen
+    val fg = when {
+        !enabled -> q.muted
+        tone == QTone.PRIMARY -> q.onGreen
+        tone == QTone.DANGER -> q.ochre
+        else -> q.green
     }
-    Button(onClick, modifier.heightIn(min = 48.dp), enabled = enabled, shape = shape,
-        border = if (tone == QTone.OUTLINE && enabled) androidx.compose.foundation.BorderStroke(1.dp, QLine) else null,
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed && enabled) .97f else 1f, label = "press")
+    Button(onClick, modifier.heightIn(min = 48.dp)
+        .graphicsLayer { scaleX = scale; scaleY = scale }
+        .then(if (tone == QTone.PRIMARY && enabled) Modifier.qShadow(6.dp, shape) else Modifier)
+        .clip(shape).background(container, shape),
+        enabled = enabled, shape = shape,
+        border = if (tone == QTone.OUTLINE && enabled) BorderStroke(1.dp, q.line) else null,
         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = bg, contentColor = fg,
-            disabledContainerColor = Color(0xFFE9EEE7), disabledContentColor = Color(0xFF57665C))) {
+        colors = ButtonDefaults.buttonColors(containerColor = Color.Transparent, contentColor = fg,
+            disabledContainerColor = Color.Transparent, disabledContentColor = q.muted),
+        interactionSource = interaction) {
         if (icon != null) {
-            QIcon(icon, if (enabled) fg else Color(0xFF57665C), Modifier.size(17.dp))
+            QIcon(icon, fg, Modifier.size(17.dp))
             Spacer(Modifier.width(5.dp))
         }
         Text(text, fontWeight = FontWeight.SemiBold, fontSize = if (tone == QTone.HERO) 13.sp else 14.sp,
@@ -333,28 +457,30 @@ internal fun QButton(text: String, modifier: Modifier = Modifier, tone: QTone = 
 
 @Composable
 private fun QCard(modifier: Modifier = Modifier, padding: PaddingValues = PaddingValues(14.dp), content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Column(modifier.fillMaxWidth().clip(shape).background(QWhite).border(1.dp, QLine, shape).padding(padding),
+    val shape = RoundedCornerShape(20.dp)
+    Column(modifier.fillMaxWidth().qShadow(2.dp, shape).clip(shape).background(Q.surface).padding(padding),
         verticalArrangement = Arrangement.spacedBy(9.dp), content = content)
 }
 
 @Composable
 private fun LinkCard(title: String, subtitle: String, icon: String, enabled: Boolean = true, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(18.dp)
-    Row(Modifier.fillMaxWidth().clip(shape).background(QWhite).border(1.dp, QLine, shape)
+    val shape = RoundedCornerShape(20.dp)
+    Row(Modifier.fillMaxWidth().qShadow(2.dp, shape).clip(shape).background(Q.surface)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick).heightIn(min = 68.dp).padding(13.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Box(Modifier.size(39.dp).background(QLeaf, RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) { QIcon(icon, QGreen) }
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Box(Modifier.size(40.dp).background(Q.leaf, RoundedCornerShape(13.dp)), contentAlignment = Alignment.Center) { QIcon(icon, Q.green) }
         Column(Modifier.weight(1f)) { QTitle(title); QMeta(subtitle) }
-        QIcon("next", if (enabled) QGreen else QMuted.copy(alpha = .5f))
+        Box(Modifier.size(28.dp).background(Q.leaf, CircleShape), contentAlignment = Alignment.Center) {
+            QIcon("next", if (enabled) Q.green else Q.muted.copy(alpha = .5f), Modifier.size(16.dp))
+        }
     }
 }
 
 @Composable
 private fun Banner(text: String, icon: String = "link", warm: Boolean = false) {
-    Row(Modifier.fillMaxWidth().background(if (warm) QWarm else QLeaf, RoundedCornerShape(12.dp)).padding(11.dp),
+    val tone = if (warm) Q.ochre else Q.green
+    Row(Modifier.fillMaxWidth().background(if (warm) Q.ochreSoft else Q.leaf, RoundedCornerShape(14.dp)).padding(12.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-        val tone = if (warm) Color(0xFF754331) else QGreen
         QIcon(icon, tone, Modifier.size(17.dp))
         QMeta(text, color = tone)
     }
@@ -362,9 +488,9 @@ private fun Banner(text: String, icon: String = "link", warm: Boolean = false) {
 
 @Composable
 private fun Message(text: String, onDismiss: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(QWarm, RoundedCornerShape(12.dp)).padding(start = 12.dp),
+    Row(Modifier.fillMaxWidth().background(Q.ochreSoft, RoundedCornerShape(14.dp)).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
-        QMeta(text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }.padding(vertical = 8.dp), color = Color(0xFF754331))
+        QMeta(text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }.padding(vertical = 8.dp), color = Q.ochre)
         QIconButton("close", "关闭消息", onClick = onDismiss)
     }
 }
@@ -382,8 +508,8 @@ private fun Empty(title: String, subtitle: String, icon: String, button: String,
     QCard(padding = PaddingValues(horizontal = 16.dp, vertical = 23.dp)) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Box(Modifier.size(58.dp).background(QLeaf, RoundedCornerShape(21.dp)), contentAlignment = Alignment.Center) {
-                QIcon(icon, QGreen, Modifier.size(27.dp))
+            Box(Modifier.size(58.dp).background(Q.leaf, RoundedCornerShape(21.dp)), contentAlignment = Alignment.Center) {
+                QIcon(icon, Q.green, Modifier.size(27.dp))
             }
             QTitle(title)
             QMeta(subtitle, center = true)
@@ -395,16 +521,21 @@ private fun Empty(title: String, subtitle: String, icon: String, button: String,
 
 @Composable
 private fun Hero(game: BoardGame, detail: Boolean, onClick: () -> Unit) {
-    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = 180.dp).clip(RoundedCornerShape(22.dp))
-        .background(Brush.horizontalGradient(listOf(Color(0xFF264A3A), Color(0xFF41664E))))) {
-        val artSize = (maxWidth * .43f).coerceIn(90.dp, 166.dp)
-        MiniBoard(Modifier.align(Alignment.BottomEnd).offset(x = 9.dp, y = 18.dp).size(artSize).rotate(-15f), game)
-        Column(Modifier.padding(16.dp).widthIn(max = maxWidth - artSize * .75f),
+    val shape = RoundedCornerShape(26.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth().heightIn(min = if (detail) 168.dp else 196.dp)
+        .qShadow(12.dp, shape).clip(shape).background(QHeroBrush)) {
+        Box(Modifier.matchParentSize().drawBehind {
+            drawCircle(Brush.radialGradient(listOf(Color.White.copy(alpha = .18f), Color.Transparent)),
+                radius = size.minDimension * .95f, center = Offset(size.width * .12f, 0f))
+        })
+        val artSize = (maxWidth * .46f).coerceIn(96.dp, 158.dp)
+        MiniBoard(Modifier.align(Alignment.BottomEnd).offset(x = 12.dp, y = 20.dp).size(artSize).rotate(-14f), game, 10.dp)
+        Column(Modifier.padding(18.dp).widthIn(max = maxWidth - artSize * .8f),
             verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Eyebrow(if (detail) "${game.wireId.uppercase()} / 双人对局" else "01 / 好友棋桌", Color(0xFFD8E6D5))
-            Text(game.title, color = QWhite, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
+            Eyebrow(if (detail) "${game.wireId.uppercase()} / 双人对局" else "01 / 好友棋桌", QHeroMuted)
+            Text(game.title, color = QHeroInk, fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold,
                 fontSize = 34.sp, lineHeight = 41.sp)
-            QMeta(if (detail) game.summary() else "黑白落子，五颗连成一线。", color = Color(0xFFD8E6D5))
+            QMeta(if (detail) game.summary() else "黑白落子，五颗连成一线。", color = QHeroMuted)
             Spacer(Modifier.height(3.dp))
             QButton(if (detail) "查看规则" else "进入棋桌", tone = QTone.HERO, icon = if (detail) "book" else "next", onClick = onClick)
         }
@@ -412,18 +543,18 @@ private fun Hero(game: BoardGame, detail: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MiniBoard(modifier: Modifier, game: BoardGame) {
+private fun MiniBoard(modifier: Modifier, game: BoardGame, elevation: Dp = 2.dp) {
     val intersections = game == BoardGame.GOMOKU
     val shape = RoundedCornerShape(12.dp)
     val (light, dark, grid) = when (game) {
         BoardGame.GOMOKU -> Triple(Color(0xFFE7CFAA), Color(0xFFD4B281), Color(0xFFA47E52))
         BoardGame.REVERSI -> Triple(Color(0xFFB9CDB7), Color(0xFF91AD97), Color(0xFF698775))
-        BoardGame.TIC_TAC_TOE -> Triple(QWhite, QWarm, Color(0xFFAE9E86))
+        BoardGame.TIC_TAC_TOE -> Triple(QBoardLight, Color(0xFFEFE4D2), Color(0xFFAE9E86))
         BoardGame.CONNECT_FOUR -> Triple(Color(0xFF426F82), Color(0xFF244657), Color(0xFF6D95A5))
         BoardGame.XIANGQI -> Triple(Color(0xFFF3DEB7), Color(0xFFDBB982), Color(0xFF835F39))
     }
     val piecePaint = remember { xiangqiPaint() }
-    Canvas(modifier.shadow(3.dp, shape).clip(shape).border(1.dp, grid, shape)) {
+    Canvas(modifier.qShadow(elevation, shape).clip(shape)) {
         drawRect(Brush.linearGradient(listOf(light, dark)))
         if (game == BoardGame.CONNECT_FOUR) {
             val step = size.minDimension * .115f
@@ -484,19 +615,26 @@ private fun Games(state: QijianState, navigate: (QijianPage) -> Unit, openGame: 
     }
     Hero(BoardGame.GOMOKU, detail = false) { openGame(BoardGame.GOMOKU) }
     Section("更多游戏")
-    val shape = RoundedCornerShape(18.dp)
     for (game in BoardGame.entries.filterNot { it == BoardGame.GOMOKU }) {
-        Row(Modifier.fillMaxWidth().clip(shape).background(QWhite).border(1.dp, QLine, shape)
-            .clickable(role = Role.Button) { openGame(game) }.padding(11.dp),
-            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(11.dp)) {
-            MiniBoard(Modifier.size(48.dp), game)
-            Column(Modifier.weight(1f)) { QTitle(game.title); QMeta(game.summary()) }
-            QIcon("next", QGreen)
-        }
+        GameRow(game) { openGame(game) }
     }
     Section("加入好友房间")
     LinkCard("输入游戏邀请码", "不用先配对，也能下一盘", "link") { navigate(QijianPage.JOIN) }
     QButton("联机诊断", Modifier.fillMaxWidth(), QTone.GHOST, onClick = diagnostics)
+}
+
+@Composable
+private fun GameRow(game: BoardGame, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(Modifier.fillMaxWidth().qShadow(2.dp, shape).clip(shape).background(Q.surface)
+        .clickable(role = Role.Button, onClick = onClick).padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        MiniBoard(Modifier.size(48.dp), game)
+        Column(Modifier.weight(1f)) { QTitle(game.title); QMeta(game.summary()) }
+        Box(Modifier.size(28.dp).background(Q.leaf, CircleShape), contentAlignment = Alignment.Center) {
+            QIcon("next", Q.green, Modifier.size(16.dp))
+        }
+    }
 }
 
 private fun QijianState.liveMatch() = match != null && match.result == null
@@ -508,7 +646,7 @@ private fun QijianState.canInvite() = canStart() && online && friendId != null
 private fun GameDetail(state: QijianState, dispatch: (QijianAction) -> Unit, navigate: (QijianPage) -> Unit, rules: () -> Unit) {
     val game = state.selectedGame
     Hero(game, detail = true, onClick = rules)
-    LinkCard("人机对战", "可选难度，无需联网", "grid", enabled = state.canStartAi()) {
+    LinkCard("人机对战", "可选难度，无需联网", "cpu", enabled = state.canStartAi()) {
         dispatch(QijianAction.OpenAiSetup(game))
     }
     Section("和好友开局")
@@ -563,9 +701,9 @@ private fun PlayBlocker(state: QijianState, navigate: (QijianPage) -> Unit) {
 @Composable
 private fun Avatar(isSelf: Boolean, big: Boolean = false) {
     Box(Modifier.size(if (big) 54.dp else 43.dp)
-        .background(if (isSelf) Color(0xFFDCE9DF) else Color(0xFFEEE6D8), RoundedCornerShape(if (big) 17.dp else 14.dp)),
+        .background(if (isSelf) Q.leaf else Q.ochreSoft, RoundedCornerShape(if (big) 17.dp else 14.dp)),
         contentAlignment = Alignment.Center) {
-        Text(if (isSelf) "我" else "友", color = if (isSelf) Color(0xFF325245) else Color(0xFF745740),
+        Text(if (isSelf) "我" else "友", color = if (isSelf) Q.green else Q.ochre,
             fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = if (big) 24.sp else 20.sp)
     }
 }
@@ -586,9 +724,13 @@ private fun FriendsList(state: QijianState, dispatch: (QijianAction) -> Unit, na
     QHeading("好友", "配对后，可以直接邀请对方下棋。")
     if (state.friendId != null) {
         QCard { Person(state, "已配对设备") }
-        for (game in BoardGame.entries) {
-            QButton("邀请玩${game.title}", Modifier.fillMaxWidth(), enabled = state.canInvite(), icon = "mail") {
-                dispatch(QijianAction.Invite(game))
+        Section("邀请下棋", "选择一款")
+        BoardGame.entries.chunked(2).forEach { row ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (game in row) {
+                    InviteTile(game, Modifier.weight(1f), state.canInvite()) { dispatch(QijianAction.Invite(game)) }
+                }
+                if (row.size == 1) Spacer(Modifier.weight(1f))
             }
         }
         LinkCard("管理配对", "查看配对身份或解除配对", "link") { navigate(QijianPage.FRIEND_DETAIL) }
@@ -600,6 +742,20 @@ private fun FriendsList(state: QijianState, dispatch: (QijianAction) -> Unit, na
     if (state.pairPeer != null) {
         Section("待确认")
         LinkCard("查看配对请求", "双方确认后才保存配对", "link") { navigate(QijianPage.PAIR_CONFIRM) }
+    }
+}
+
+@Composable
+private fun InviteTile(game: BoardGame, modifier: Modifier, enabled: Boolean, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(15.dp)
+    Row(modifier.qShadow(2.dp, shape).clip(shape).background(Q.surface)
+        .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+        .semantics { contentDescription = "邀请玩${game.title}" }
+        .heightIn(min = 52.dp).padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        MiniBoard(Modifier.size(30.dp), game)
+        Text(game.title, Modifier.clearAndSetSemantics {}, color = if (enabled) Q.ink else Q.muted,
+            fontWeight = FontWeight.SemiBold, fontSize = 13.sp, lineHeight = 18.sp)
     }
 }
 
@@ -650,10 +806,10 @@ private fun PairConfirm(state: QijianState, dispatch: (QijianAction) -> Unit, na
     val confirmed = state.pairConfirmed
     QHeading(if (confirmed) "等待好友确认" else "确认配对", "只有双方确认后，才会保存这台设备。")
     QCard(padding = PaddingValues(11.dp)) {
-        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(QLeaf, QPaper, QLeaf)), RoundedCornerShape(12.dp)).padding(13.dp),
+        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Q.leaf, Q.paper, Q.leaf)), RoundedCornerShape(12.dp)).padding(13.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             PairIdentity(true, state.deviceId, Modifier.weight(1f))
-            Box(Modifier.size(33.dp).background(QWhite, CircleShape).border(1.dp, QLine, CircleShape), contentAlignment = Alignment.Center) { QIcon("link", QGreen) }
+            Box(Modifier.size(33.dp).background(Q.surface, CircleShape).border(1.dp, Q.line, CircleShape), contentAlignment = Alignment.Center) { QIcon("link", Q.green) }
             PairIdentity(false, peer, Modifier.weight(1f))
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 3.dp), verticalAlignment = Alignment.CenterVertically,
@@ -755,18 +911,18 @@ private fun InvitePage(state: QijianState, dispatch: (QijianAction) -> Unit, nav
     }
     QHeading(title, subtitle)
     QCard(padding = PaddingValues(17.dp)) {
-        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(QLeaf, Color(0xFFF1F4EB))), RoundedCornerShape(14.dp))
+        Row(Modifier.fillMaxWidth().background(Brush.horizontalGradient(listOf(Q.leaf, Q.surface2)), RoundedCornerShape(14.dp))
             .heightIn(min = 100.dp).padding(12.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(13.dp)) {
             MiniBoard(Modifier.size(58.dp), game)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                if (!room) Eyebrow("${game.wireId.uppercase()} / 好友对局", QGreen)
+                if (!room) Eyebrow("${game.wireId.uppercase()} / 好友对局", Q.green)
                 QTitle(if (room) "${game.title}房间" else game.title)
                 QMeta(if (code != null) "好友加入后开始 · 你执${game.sideName(1)}先行" else game.summary())
             }
         }
         if (!room && (incoming || waiting)) {
-            HorizontalDivider(color = QLine)
+            HorizontalDivider(color = Q.line)
             val (first, second) = if (incoming) "好友" to "你" else "你" to "好友"
             QMeta("${first}执${game.sideName(1)}先行，${second}执${game.sideName(2)}。")
         }
@@ -832,8 +988,8 @@ private fun CodeForm(label: String, placeholder: String, button: String, enabled
 
 @Composable
 private fun CodeBlock(code: String) {
-    Text(code, Modifier.fillMaxWidth().background(Color(0xFFEEF2EB), RoundedCornerShape(11.dp)).padding(12.dp),
-        color = QGreen, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
+    Text(code, Modifier.fillMaxWidth().background(Q.surface2, RoundedCornerShape(11.dp)).padding(12.dp),
+        color = Q.green, fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp, textAlign = TextAlign.Center)
 }
 
 @Composable
@@ -858,7 +1014,7 @@ private fun ShareActions(code: String, label: String) {
 private fun QIcon(name: String, color: Color, modifier: Modifier = Modifier.size(20.dp)) {
     Canvas(modifier) {
         val u = size.minDimension / 24f
-        val stroke = 1.65f * u
+        val stroke = 1.8f * u
         fun point(x: Float, y: Float) = Offset(x * u, y * u)
         fun line(x: Int, y: Int, a: Int, b: Int) = drawLine(color, point(x.toFloat(), y.toFloat()), point(a.toFloat(), b.toFloat()), stroke, StrokeCap.Round)
         fun poly(vararg points: Int) {
@@ -889,6 +1045,10 @@ private fun QIcon(name: String, color: Color, modifier: Modifier = Modifier.size
             "share" -> { poly(5, 13, 5, 20, 19, 20, 19, 13); poly(8, 8, 12, 4, 16, 8); line(12, 4, 12, 15) }
             "book" -> { poly(12, 7, 9, 5, 3, 5, 3, 18, 9, 18, 12, 20, 15, 18, 21, 18, 21, 5, 15, 5, 12, 7, 12, 20) }
             "clock" -> { ring(12, 12, 8f); poly(12, 7, 12, 12, 15, 14) }
+            "cpu" -> {
+                rect(6, 6, 12, 12)
+                for (i in listOf(10, 14)) { line(i, 3, i, 6); line(i, 18, i, 21); line(3, i, 6, i); line(18, i, 21, i) }
+            }
             "flag" -> { poly(5, 21, 5, 4, 9, 4, 14, 7, 19, 6, 19, 14, 14, 15, 9, 12, 5, 12) }
             "left" -> { line(5, 12, 19, 12); poly(11, 6, 5, 12, 11, 18) }
             "right" -> { line(5, 12, 19, 12); poly(13, 6, 19, 12, 13, 18) }

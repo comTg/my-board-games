@@ -2,6 +2,12 @@ package org.boardgames.prototype
 
 import android.graphics.Paint
 import android.graphics.Typeface
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -9,26 +15,31 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
@@ -37,6 +48,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -47,6 +59,13 @@ import kotlin.math.roundToInt
 private val STAR_LINES = listOf(3, 11)
 private const val BoardStart = 0.09f
 private const val BoardEnd = 0.952f
+
+/** The result card stays dark in both themes; a loss shifts from green to a muted clay. */
+private val QResultInk = Color(0xFFF6FBF5)
+private val QResultMuted = Color(0xFFD6E6D8)
+private val QResultGold = Color(0xFFE9CF9E)
+private val QResultWinBrush = Brush.linearGradient(listOf(Color(0xFF163A2C), Color(0xFF2C6549)))
+private val QResultLossBrush = Brush.linearGradient(listOf(Color(0xFF3A2A25), Color(0xFF5C3B30)))
 private fun BoardGame.coordinate(index: Int) = "${'A' + (index % width)}${index / width + 1}"
 private fun BoardGame.moveLabel(move: Int) = if (this == BoardGame.XIANGQI) {
     "${coordinate(XiangqiRules.from(move))} → ${coordinate(destination(move))}"
@@ -108,14 +127,20 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
         !playable -> "重连中"
         else -> "已连接"
     }
-    Row(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
-        horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, Modifier.weight(1f).semantics { heading() }, color = QInk, fontSize = 22.sp, lineHeight = 29.sp, fontWeight = FontWeight.Bold)
-        QTag(status, warm = !playable && result == null, dot = difficulty == null && result == null)
+    if (result == null) {
+        Row(Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite },
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(title, Modifier.weight(1f).semantics { heading() }, color = Q.ink, style = QType.title)
+            QTag(status, warm = !playable, dot = difficulty == null)
+        }
+    } else {
+        RiseIn { ResultCard(match, title) }
     }
-    Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        Seat(1, match, Modifier.weight(1f))
-        Seat(2, match, Modifier.weight(1f))
+    if (result == null) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Seat(1, match, Modifier.weight(1f))
+            Seat(2, match, Modifier.weight(1f))
+        }
     }
     val canSelect = match.canSelect() && !busy
     val chess = game == BoardGame.XIANGQI
@@ -154,10 +179,9 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
         cursor = cursor.takeIf { canSelect && it != candidateCell && (chess || candidate != null || moveAt(it) == null) },
         enabled = canSelect) { index -> selectAt(index, confirmIfSelected = true) }
     if (chess && match.inCheck && result == null && playable) {
-        QMeta("${game.seatName(match.turn)}被将军。", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = QOchre)
+        QMeta("${game.seatName(match.turn)}被将军。", Modifier.semantics { liveRegion = LiveRegionMode.Polite }, color = Q.ochre)
     }
     val hint = when {
-        result != null -> match.reason ?: "对局已结束。"
         lost -> "棋盘保留最后一次确认的局面，不计胜负。"
         !playable -> "保留当前局面，连接恢复前不能落子。"
         match.pending -> candidate?.let { "等待确认 ${game.moveLabel(it)}…" } ?: "等待确认对手响应…"
@@ -167,13 +191,24 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
         chess && canSelect -> "先选己方棋子，再选目标位置。"
         columnDrop && canSelect -> "点一列预选，棋子会落到该列最低空格。"
         game == BoardGame.REVERSI && canSelect -> "单击圆点预选，再点同一处确认落子。"
-        chess && last != null -> "第 ${match.moveCount} 手 · ${game.moveLabel(last)}"
-        last != null -> "第 ${match.moveCount} 手 · ${game.seatName(match.board[last])} ${game.coordinate(last)}"
-        !canSelect -> "${game.seatName(1)}先行，等待对手落子。"
+        !canSelect -> if (last == null) "${game.seatName(1)}先行，等待对手落子。" else "等待对手落子。"
         game == BoardGame.GOMOKU -> "单击交叉点预选，再点同一处确认落子。"
         else -> "单击空格预选，再点同一处确认落子。"
     }
-    QMeta(hint, Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+    if (result == null) {
+        Row(Modifier.fillMaxWidth().background(Q.surface2, RoundedCornerShape(13.dp)).padding(horizontal = 12.dp, vertical = 9.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Box(Modifier.size(6.dp).background(Q.green, CircleShape))
+            QMeta(hint, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite }, color = Q.ink2)
+        }
+        if (last != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                Chip("第 ${match.moveCount} 手")
+                Chip("最近一手 ${game.moveLabel(last)}")
+                if (game == BoardGame.GOMOKU) Chip("无禁手")
+            }
+        }
+    }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             result != null -> {
@@ -225,25 +260,92 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
 private fun Seat(stone: Int, match: QijianMatch, modifier: Modifier) {
     val self = match.myStone == stone
     val active = match.result == null && match.turn == stone
-    val shape = RoundedCornerShape(12.dp)
-    Row(modifier.heightIn(min = 48.dp).background(if (active) QLeaf else Color.Transparent, shape)
-        .border(1.dp, if (active) Color(0xFFA9BFA9) else QLine, shape).padding(horizontal = 8.dp, vertical = 5.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+    val shape = RoundedCornerShape(16.dp)
+    Row(modifier.heightIn(min = 56.dp).qShadow(2.dp, shape).clip(shape)
+        .background(if (active) Brush.verticalGradient(listOf(Q.leaf, Q.surface)) else SolidColor(Q.surface), shape)
+        .then(if (active) Modifier.border(1.4.dp, Q.leaf2, shape) else Modifier)
+        .padding(horizontal = 10.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
         val piecePaint = remember { xiangqiPaint() }
-        Canvas(Modifier.size(20.dp)) {
-            val radius = size.minDimension * .46f
-            if (match.game == BoardGame.XIANGQI) qDrawXiangqi(center, radius, if (stone == 1) 1 else -1, piecePaint)
-            else qDrawMark(match.game, center, radius, stone)
+        Box(Modifier.size(34.dp).background(if (self) Q.surface3 else Q.ochreSoft, RoundedCornerShape(11.dp)),
+            contentAlignment = Alignment.Center) {
+            Canvas(Modifier.size(20.dp)) {
+                val radius = size.minDimension * .46f
+                if (match.game == BoardGame.XIANGQI) qDrawXiangqi(center, radius, if (stone == 1) 1 else -1, piecePaint)
+                else qDrawMark(match.game, center, radius, stone)
+            }
         }
-        Column {
+        Column(Modifier.weight(1f)) {
             val name = if (self) "你" else if (match.aiDifficulty != null) "AI" else "对手"
-            Text("$name · ${match.game.seatName(stone)}", color = QInk,
+            Text("$name · ${match.game.seatName(stone)}", color = Q.ink,
                 fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
             val caption = if (match.game == BoardGame.REVERSI) {
                 "${match.board.count { it == stone }} 子${if (active) " · 当前回合" else ""}"
-            } else if (active) "当前回合" else null
-            if (caption != null) Text(caption, color = QMuted, fontSize = 11.sp, lineHeight = 15.sp)
+            } else if (active) "当前回合" else if (match.result == null) "等待中" else null
+            if (caption != null) Text(caption, color = Q.muted, fontSize = 11.sp, lineHeight = 15.sp)
         }
+        if (active) {
+            Box(Modifier.size(16.dp).background(Q.leaf2, CircleShape), contentAlignment = Alignment.Center) {
+                Box(Modifier.size(8.dp).background(Q.green, CircleShape))
+            }
+        }
+    }
+}
+
+@Composable
+private fun Chip(text: String) {
+    Text(text, Modifier.qShadow(2.dp, CircleShape).clip(CircleShape).background(Q.surface)
+        .padding(horizontal = 10.dp, vertical = 4.dp),
+        color = Q.ink2, fontWeight = FontWeight.SemiBold, fontSize = 11.5.sp, lineHeight = 16.sp)
+}
+
+/** The result card rises into place so the end of a game reads as an event, not a state change. */
+@Composable
+private fun RiseIn(content: @Composable () -> Unit) {
+    var shown by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { shown = true }
+    val progress by animateFloatAsState(if (shown) 1f else 0f, tween(360, easing = FastOutSlowInEasing), label = "rise")
+    Box(Modifier.graphicsLayer { alpha = progress; translationY = (1f - progress) * 22.dp.toPx() }) { content() }
+}
+
+@Composable
+private fun ResultCard(match: QijianMatch, title: String) {
+    val game = match.game
+    val shape = RoundedCornerShape(26.dp)
+    val brush = if (match.result == QijianResult.LOSS) QResultLossBrush else QResultWinBrush
+    Box(Modifier.fillMaxWidth().qShadow(12.dp, shape).clip(shape).background(brush)
+        .semantics { liveRegion = LiveRegionMode.Polite }) {
+        Box(Modifier.matchParentSize().drawBehind {
+            drawCircle(Brush.radialGradient(listOf(QResultGold.copy(alpha = .42f), Color.Transparent)),
+                radius = size.minDimension * .62f, center = Offset(size.width * .92f, 0f))
+        })
+        Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text("对局结束 · 第 ${match.moveCount} 手", color = QResultGold, style = QType.label)
+            Text(title, Modifier.semantics { heading() }, color = QResultInk, fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 35.sp)
+            Text(match.reason ?: "对局已结束。", color = QResultMuted, style = QType.caption)
+            val peer = 3 - match.myStone
+            val peerName = if (match.aiDifficulty != null) "AI" else "对手"
+            Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ResultStat("你 · ${game.seatName(match.myStone)}", outcome(match.result, self = true), match.result == QijianResult.WIN, Modifier.weight(1f))
+                ResultStat("$peerName · ${game.seatName(peer)}", outcome(match.result, self = false), match.result == QijianResult.LOSS, Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+private fun outcome(result: QijianResult?, self: Boolean) = when (result) {
+    QijianResult.WIN -> if (self) "胜" else "负"
+    QijianResult.LOSS -> if (self) "负" else "胜"
+    else -> "和"
+}
+
+@Composable
+private fun ResultStat(name: String, outcome: String, winner: Boolean, modifier: Modifier) {
+    Column(modifier.background(Color.White.copy(alpha = .12f), RoundedCornerShape(13.dp))
+        .padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
+        Text(name, color = if (winner) QResultGold else QResultInk, fontWeight = FontWeight.Bold, fontSize = 14.sp, lineHeight = 19.sp)
+        Text(outcome, color = QResultMuted, fontSize = 11.sp, lineHeight = 15.sp)
     }
 }
 
@@ -262,7 +364,7 @@ private fun DirectionControls(match: QijianMatch, cursor: Int, legal: Boolean, s
         piece != 0 -> game.seatName(piece)
         else -> "不可落子"
     }
-    Row(Modifier.fillMaxWidth().border(1.dp, QLine, RoundedCornerShape(12.dp)).padding(start = 6.dp),
+    Row(Modifier.fillMaxWidth().border(1.dp, Q.line, RoundedCornerShape(12.dp)).padding(start = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         QMeta("方向选点\n${game.coordinate(cursor)} · $at", Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite })
         QIconButton("left", "向左选点", x > 0) { selectAt(cursor - 1) }
@@ -287,12 +389,29 @@ private fun MatchBoard(
     val (light, dark, grid) = when (game) {
         BoardGame.GOMOKU -> Triple(Color(0xFFECD7B5), Color(0xFFDDBE91), Color(0xFF866747))
         BoardGame.REVERSI -> Triple(Color(0xFFA9C7AE), Color(0xFF81A68C), Color(0xFF486851))
-        BoardGame.TIC_TAC_TOE -> Triple(QWhite, Color(0xFFEFE4D2), Color(0xFF977E63))
+        BoardGame.TIC_TAC_TOE -> Triple(QBoardLight, Color(0xFFEFE4D2), Color(0xFF977E63))
         BoardGame.CONNECT_FOUR -> Triple(Color(0xFF426F82), Color(0xFF244657), Color(0xFF567A8D))
         BoardGame.XIANGQI -> Triple(Color(0xFFF3DEB7), Color(0xFFDBB982), Color(0xFF835F39))
     }
-    val shape = RoundedCornerShape(15.dp)
+    val shape = RoundedCornerShape(18.dp)
     val latestTap by rememberUpdatedState(onTap)
+    // A new stone settles with a short spring; the win line grows once, when the game ends.
+    val drop = remember { Animatable(1f) }
+    val winGrowth = remember { Animatable(1f) }
+    var seenMoves by remember { mutableIntStateOf(-1) }
+    LaunchedEffect(match.moveCount) {
+        if (seenMoves in 0 until match.moveCount) {
+            drop.snapTo(.55f)
+            drop.animateTo(1f, spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow))
+        }
+        seenMoves = match.moveCount
+    }
+    LaunchedEffect(match.winning.firstOrNull()) {
+        if (match.winning.isNotEmpty()) {
+            winGrowth.snapTo(0f)
+            winGrowth.animateTo(1f, tween(460, easing = FastOutSlowInEasing))
+        }
+    }
     val description = buildString {
         append(when (game) {
             BoardGame.GOMOKU -> "十五乘十五棋盘"
@@ -317,10 +436,10 @@ private fun MatchBoard(
     val axisPaint = remember(grid) { Paint(Paint.ANTI_ALIAS_FLAG).apply {
         typeface = Typeface.create("sans-serif", Typeface.BOLD)
         textAlign = Paint.Align.CENTER
-        color = (if (columnDrop) QWhite else QInk).toArgb()
+        color = (if (columnDrop) QBoardLight else QBoardInk).toArgb()
     } }
     val piecePaint = remember { xiangqiPaint() }
-    Canvas(Modifier.fillMaxWidth().aspectRatio(game.width.toFloat() / game.height).shadow(3.dp, shape).clip(shape).border(1.dp, grid, shape)
+    Canvas(Modifier.fillMaxWidth().aspectRatio(game.width.toFloat() / game.height).qShadow(6.dp, shape).clip(shape).border(1.dp, grid, shape)
         .semantics { contentDescription = description }
         .then(if (enabled) Modifier.pointerInput(game, match.moveCount) {
             fun cellAt(point: Offset): Int? {
@@ -410,45 +529,52 @@ private fun MatchBoard(
             else -> emptyList()
         }
         for (index in targets) {
-            drawCircle(QWhite.copy(alpha = .85f), step * .10f, position(index))
-            drawCircle(QGreen, step * .10f, position(index), style = Stroke(1.dp.toPx()))
+            drawCircle(QBoardLight.copy(alpha = .85f), step * .10f, position(index))
+            drawCircle(QBoardGreen, step * .10f, position(index), style = Stroke(1.dp.toPx()))
         }
+        val landed = match.last?.let(game::destination)
+        // The spring overshoots past 1, so keep it inside the ranges a colour and a stone accept.
+        val settle = drop.value.coerceIn(.5f, 1.08f)
+        val fade = drop.value.coerceIn(0f, 1f)
         match.board.forEachIndexed { index, stone ->
             if (stone != 0) {
-                if (chess) qDrawXiangqi(position(index), step * .415f, stone, piecePaint)
-                else qDrawMark(game, position(index), step * .415f, stone)
-                if (chess && index in targets) drawCircle(QGreen, step * .46f, position(index), style = Stroke(2.dp.toPx()))
+                val radius = step * .415f * if (index == landed) settle else 1f
+                if (chess) qDrawXiangqi(position(index), radius, stone, piecePaint)
+                else qDrawMark(game, position(index), radius, stone)
+                if (chess && index in targets) drawCircle(QBoardGreen, step * .46f, position(index), style = Stroke(2.dp.toPx()))
             }
         }
         if (chess && source != null && enabled) {
-            drawCircle(QGreen, step * .48f, position(source), style = Stroke(2.dp.toPx()))
+            drawCircle(QBoardGreen, step * .48f, position(source), style = Stroke(2.dp.toPx()))
         }
         val winning = match.winning
         if (winning.isNotEmpty()) {
-            drawLine(QOchre, position(winning.first()), position(winning.last()), minOf(step * .22f, 5.dp.toPx()), StrokeCap.Round)
+            val from = position(winning.first())
+            val to = position(winning.last())
+            drawLine(QBoardOchre, from, from + (to - from) * winGrowth.value.coerceIn(0f, 1f), minOf(step * .22f, 5.dp.toPx()), StrokeCap.Round)
         }
         match.last?.let {
             val destination = position(game.destination(it))
             if (chess) {
-                drawCircle(QOchre.copy(alpha = .8f), step * .14f, position(XiangqiRules.from(it)), style = Stroke(1.5.dp.toPx()))
-                drawCircle(QOchre, step * .46f, destination, style = Stroke(1.5.dp.toPx()))
+                drawCircle(QBoardOchre.copy(alpha = .8f * fade), step * .14f, position(XiangqiRules.from(it)), style = Stroke(1.5.dp.toPx()))
+                drawCircle(QBoardOchre.copy(alpha = fade), step * .46f, destination, style = Stroke(1.5.dp.toPx()))
             } else {
                 val at = destination + if (game == BoardGame.TIC_TAC_TOE) Offset(step * .34f, step * .34f) else Offset.Zero
                 val radius = if (game == BoardGame.TIC_TAC_TOE) 4.dp.toPx() else step * .145f
-                drawCircle(Color(0xFFFFF6D9), radius, at)
-                drawCircle(QOchre, radius, at, style = Stroke(1.dp.toPx()))
+                drawCircle(Color(0xFFFFF6D9).copy(alpha = fade), radius, at)
+                drawCircle(QBoardOchre.copy(alpha = fade), radius, at, style = Stroke(1.dp.toPx()))
             }
         }
         match.candidate?.takeIf { it in match.legalMoves && match.connection.playable }?.let {
             val at = position(game.destination(it))
-            if (!chess) drawCircle(QWhite.copy(alpha = .64f), step * .415f, at)
+            if (!chess) drawCircle(QBoardLight.copy(alpha = .64f), step * .415f, at)
             if (game == BoardGame.TIC_TAC_TOE || columnDrop) qDrawMark(game, at, step * .31f, match.myStone)
-            drawCircle(if (columnDrop) QWhite else QGreen, step * .46f, at, style = Stroke(1.7.dp.toPx(),
+            drawCircle(if (columnDrop) QBoardLight else QBoardGreen, step * .46f, at, style = Stroke(1.7.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 2.dp.toPx()))))
         }
         cursor?.let {
             val radius = step * .48f
-            drawRect(QGreen, position(it) - Offset(radius, radius), Size(radius * 2, radius * 2),
+            drawRect(QBoardGreen, position(it) - Offset(radius, radius), Size(radius * 2, radius * 2),
                 style = Stroke(1.4.dp.toPx()))
         }
     }
@@ -481,10 +607,10 @@ internal fun DrawScope.qDrawMark(game: BoardGame, at: Offset, radius: Float, sto
         qDrawStone(at, radius, stone == 1)
     } else if (stone == 1) {
         val diagonal = radius * .65f
-        drawLine(QGreen, at - Offset(diagonal, diagonal), at + Offset(diagonal, diagonal), radius * .21f, StrokeCap.Round)
-        drawLine(QGreen, at + Offset(-diagonal, diagonal), at + Offset(diagonal, -diagonal), radius * .21f, StrokeCap.Round)
+        drawLine(QBoardGreen, at - Offset(diagonal, diagonal), at + Offset(diagonal, diagonal), radius * .21f, StrokeCap.Round)
+        drawLine(QBoardGreen, at + Offset(-diagonal, diagonal), at + Offset(diagonal, -diagonal), radius * .21f, StrokeCap.Round)
     } else {
-        drawCircle(QOchre, radius * .79f, at, style = Stroke(radius * .18f))
+        drawCircle(QBoardOchre, radius * .79f, at, style = Stroke(radius * .18f))
     }
 }
 
