@@ -1,0 +1,961 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>棋间 · 可爱版视觉方案</title>
+<style>
+:root{
+  --paper:#F4F1E9; --screen:#FBF7F1; --surface:#FFFFFF; --surface2:#F5F0E5; --surface3:#EBE5D8;
+  --ink:#4A433B; --ink2:#6E655B; --muted:#756C62; --faint:#A8A096; --line:#EDE7DA;
+  --leaf:#8CB765; --leaf2:#A8D083; --leaf-soft:#E9F3DE; --leaf-lip:#6E9A4C; --leaf-deep:#2F4A1C; --leaf-text:#4E7A34;
+  --rose:#C23B5E; --rose2:#FF9DB0; --rose-soft:#FFE9EE;
+  --butter:#FFD66B; --peach:#FFB08A; --sky:#A9D6F2; --pink:#FFB3C1; --sage:#B9CA8B;
+  --r-s:16px; --r-m:20px; --r-l:26px; --r-xl:34px;
+  --soft:0 20px 34px -22px rgba(120,100,70,.36),0 4px 10px -6px rgba(120,100,70,.14);
+  --soft-sm:0 12px 20px -14px rgba(120,100,70,.34),0 2px 6px -4px rgba(120,100,70,.12);
+  --clay:inset 0 2px 0 rgba(255,255,255,.95),inset 0 -8px 14px -10px rgba(120,100,70,.24);
+  --round:"Yuanti SC","YouYuan","幼圆","PingFang SC","Hiragino Sans GB","Microsoft YaHei",system-ui,sans-serif;
+}
+*,*::before,*::after{box-sizing:border-box;}
+body{
+  margin:0;color:var(--ink);font:15px/1.6 var(--round);
+  background:radial-gradient(1200px 620px at 50% -12%, #FCF9F3 0%, var(--paper) 70%) var(--paper);
+}
+h1,h2,h3,p,figure{margin:0;}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer;}
+.page{max-width:1240px;margin:0 auto;padding:44px 24px 96px;}
+.eyebrow{font-size:11px;font-weight:800;letter-spacing:.2em;color:var(--faint);}
+
+/* ── 文档版式 ── */
+.mast{display:grid;grid-template-columns:1.05fr .95fr;gap:26px;align-items:center;margin-bottom:60px;}
+.mast h1{font-size:clamp(32px,4.8vw,50px);line-height:1.16;letter-spacing:-.01em;margin:12px 0 16px;}
+.mast p{color:var(--ink2);font-size:15.5px;}
+.mast-art{background:linear-gradient(#FDFBF6,#F7F3E9);border-radius:var(--r-xl);box-shadow:var(--soft),var(--clay);overflow:hidden;}
+.mast-art svg{width:100%;height:auto;display:block;}
+.principles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:22px;}
+.principle{background:var(--surface);border-radius:var(--r-l);padding:14px 16px;box-shadow:var(--soft-sm),var(--clay);}
+.principle b{display:block;font-size:14.5px;margin-bottom:3px;}
+.principle span{color:var(--muted);font-size:12.5px;}
+@media (max-width:900px){.mast{grid-template-columns:1fr;}}
+section{margin-bottom:64px;}
+.sec-head{display:flex;align-items:baseline;gap:12px;margin-bottom:20px;padding-bottom:10px;border-bottom:1.5px dashed #E4DDCD;}
+.sec-head h2{font-size:23px;}
+.sec-head span{color:var(--muted);font-size:13px;}
+.panel{background:var(--screen);border-radius:var(--r-xl);padding:22px;box-shadow:var(--soft-sm),var(--clay);}
+.panel h3{font-size:14px;margin-bottom:14px;color:var(--ink2);}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:18px;}
+
+/* ── 色板 ── */
+.swatches{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;}
+.sw{border-radius:16px;padding:10px;min-height:74px;display:flex;flex-direction:column;justify-content:flex-end;font-size:11px;font-weight:700;box-shadow:var(--soft-sm),inset 0 2px 0 rgba(255,255,255,.55);}
+.sw small{font-weight:600;opacity:.78;font-size:10px;}
+.sw.ink{background:var(--ink);color:#FBF7F1;}
+.sw.ink2{background:var(--ink2);color:#FBF7F1;}
+.sw.muted{background:var(--muted);color:#FBF7F1;}
+.sw.paper{background:var(--paper);color:var(--ink);}
+.sw.scr{background:var(--screen);color:var(--ink);}
+.sw.surface{background:var(--surface);color:var(--ink);}
+.sw.surface2{background:var(--surface2);color:var(--ink);}
+.sw.surface3{background:var(--surface3);color:var(--ink);}
+.sw.leaf{background:var(--leaf);color:var(--leaf-deep);}
+.sw.leaf2{background:var(--leaf2);color:var(--leaf-deep);}
+.sw.leafsoft{background:var(--leaf-soft);color:var(--leaf-text);}
+.sw.leaflip{background:var(--leaf-lip);color:#fff;}
+.sw.rose{background:var(--rose);color:#fff;}
+.sw.rose2{background:var(--rose2);color:var(--ink);}
+.sw.rosesoft{background:var(--rose-soft);color:var(--rose);}
+.sw.butter{background:var(--butter);color:var(--ink);}
+.sw.peach{background:var(--peach);color:var(--ink);}
+.sw.sky{background:var(--sky);color:var(--ink);}
+.sw.pink{background:var(--pink);color:var(--ink);}
+.sw.sage{background:var(--sage);color:var(--ink);}
+.sw.faint{background:var(--faint);color:#fff;}
+
+/* ── 字体与圆角 ── */
+.type-row{display:flex;align-items:baseline;gap:12px;padding:6px 0;border-bottom:1px dashed var(--line);}
+.type-row span{color:var(--muted);font-size:11px;min-width:74px;}
+.t-display{font-size:28px;font-weight:800;}
+.t-title{font-size:20px;font-weight:800;}
+.t-head{font-size:16px;font-weight:800;}
+.t-body{font-size:14px;}
+.t-cap{font-size:13px;color:var(--muted);}
+.radii{display:flex;gap:10px;flex-wrap:wrap;}
+.radii div{width:64px;height:64px;background:var(--surface);box-shadow:var(--soft-sm),var(--clay);display:grid;place-items:center;font-size:11px;color:var(--muted);font-weight:700;}
+.motion{padding:0;margin:0;}
+.motion li{margin:0 0 6px;padding-left:18px;position:relative;list-style:none;font-size:13px;color:var(--ink2);}
+.motion li::before{content:'';position:absolute;left:2px;top:8px;width:8px;height:8px;border-radius:50%;background:var(--leaf2);}
+
+/* ── 动物伙伴 ── */
+.critters{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:14px;}
+.critter-card{background:var(--surface);border-radius:var(--r-l);padding:14px 10px 12px;text-align:center;box-shadow:var(--soft-sm),var(--clay);}
+.critter-card b{display:block;margin-top:6px;font-size:13px;}
+.critter-card span{font-size:11px;color:var(--muted);}
+.critter{display:inline-block;line-height:0;}
+.critter svg{width:100%;height:100%;display:block;filter:drop-shadow(0 4px 5px rgba(120,100,70,.26));}
+.sizes{display:flex;align-items:flex-end;gap:20px;flex-wrap:wrap;margin-top:6px;}
+.sizes div{display:grid;justify-items:center;gap:4px;font-size:11px;color:var(--muted);}
+
+/* ── 组件 ── */
+.comp{display:flex;flex-wrap:wrap;gap:12px;align-items:center;}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 22px;border-radius:999px;font-weight:800;font-size:15px;
+  background:linear-gradient(#FFFFFF,#FAF6EE);color:var(--ink);
+  box-shadow:0 12px 20px -14px rgba(120,100,70,.5),0 3px 8px -5px rgba(120,100,70,.16),var(--clay);
+  transition:transform .12s cubic-bezier(.3,1.7,.5,1),box-shadow .12s;}
+.btn:active{transform:scale(.96);box-shadow:0 4px 10px -8px rgba(120,100,70,.4),var(--clay);}
+.btn.primary{background:linear-gradient(var(--leaf2),var(--leaf));color:var(--leaf-deep);box-shadow:0 14px 22px -14px rgba(110,154,76,.7),0 3px 8px -5px rgba(110,154,76,.3),inset 0 2px 0 rgba(255,255,255,.55),inset 0 -8px 14px -9px rgba(50,80,25,.45);}
+.btn.primary:active{box-shadow:0 6px 12px -10px rgba(110,154,76,.6),inset 0 2px 0 rgba(255,255,255,.55),inset 0 -4px 8px -6px rgba(50,80,25,.45);}
+.btn.secondary{background:linear-gradient(#F3F9EC,var(--leaf-soft));color:var(--leaf-text);box-shadow:0 12px 20px -14px rgba(110,154,76,.5),var(--clay);}
+.btn.outline{background:var(--surface);color:var(--leaf-text);border:1.5px solid #DFECD0;box-shadow:0 12px 20px -14px rgba(120,100,70,.45),var(--clay);}
+.btn.ghost{background:transparent;box-shadow:none;color:var(--ink2);}
+.btn.danger{background:linear-gradient(#FFF3F5,var(--rose-soft));color:var(--rose);box-shadow:0 12px 20px -14px rgba(194,59,94,.35),var(--clay);}
+.btn.sm{min-height:42px;padding:0 18px;font-size:14px;}
+.btn .ic{width:18px;height:18px;}
+.ic{width:20px;height:20px;flex:none;fill:none;stroke:currentColor;stroke-width:2.1;stroke-linecap:round;stroke-linejoin:round;}
+.clayic{width:100%;height:100%;display:block;filter:drop-shadow(0 3px 4px rgba(120,100,70,.3));}
+.tag{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:5px 12px;font-size:11.5px;font-weight:800;background:var(--leaf-soft);color:var(--leaf-text);box-shadow:inset 0 1px 0 rgba(255,255,255,.8);}
+.tag::before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor;}
+.tag.quiet{background:var(--surface3);color:var(--muted);}
+.tag.warm{background:var(--rose-soft);color:var(--rose);}
+.tag.plain::before{display:none;}
+.field{display:flex;align-items:center;gap:10px;background:var(--surface);border-radius:999px;padding:0 18px;min-height:52px;box-shadow:inset 0 0 0 1.5px var(--line),inset 0 2px 5px -3px rgba(120,100,70,.25);}
+.field span{color:var(--faint);font-size:14px;}
+.field.focus{box-shadow:inset 0 0 0 2.5px var(--leaf),inset 0 2px 5px -3px rgba(120,100,70,.2);}
+.code{display:inline-flex;gap:6px;}
+.code b{background:var(--surface);border-radius:14px;padding:8px 10px;font:800 16px/1 ui-monospace,monospace;color:var(--ink);box-shadow:var(--soft-sm),var(--clay);}
+.dialog{background:var(--surface);border-radius:32px;padding:22px;box-shadow:0 30px 50px -26px rgba(120,100,70,.55),var(--clay);max-width:300px;}
+.dialog h4{margin:0 0 6px;font-size:17px;}
+.dialog p{color:var(--ink2);font-size:13.5px;margin-bottom:16px;}
+.dialog .row{display:flex;gap:10px;}
+
+/* ── 手机外框 ── */
+.frames{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:28px;justify-items:center;}
+.frame figcaption{margin-bottom:12px;}
+.frame figcaption b{display:block;font-size:16px;}
+.frame figcaption span{color:var(--muted);font-size:12.5px;}
+.phone{width:360px;padding:8px;border-radius:52px;background:#fff;box-shadow:0 40px 70px -36px rgba(120,100,70,.5),0 6px 16px -10px rgba(120,100,70,.18);}
+.screen{position:relative;display:flex;flex-direction:column;min-height:716px;border-radius:41px;overflow:hidden;background:var(--screen);}
+.appbar{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:16px 18px 6px;}
+.scene-top{position:relative;background:linear-gradient(#EAF3FA 0%,#F5F7F0 56%,var(--screen) 100%);}
+.scene-row{display:flex;align-items:flex-end;gap:4px;padding:0 8px 0 18px;}
+.scene-title{flex:1;min-width:0;padding-bottom:8px;}
+.scene-title h1{font-size:25px;line-height:1.2;}
+.scene-title .sub{margin:2px 0 0;}
+.scene-art{flex:none;width:132px;height:104px;pointer-events:none;}
+.scene-art svg{width:100%;height:100%;display:block;}
+.brand{display:flex;align-items:center;gap:9px;font-weight:800;font-size:17px;}
+.brand-mark{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;background:var(--surface);box-shadow:var(--soft-sm),var(--clay);}
+.iconbtn{position:relative;width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:linear-gradient(#FFFFFF,#FAF6EE);color:var(--ink2);box-shadow:0 8px 14px -10px rgba(120,100,70,.45),var(--clay);}
+.iconbtn .dot{position:absolute;top:7px;right:8px;width:9px;height:9px;border-radius:50%;background:var(--rose2);box-shadow:0 0 0 2px var(--surface);}
+.view{flex:1;padding:6px 18px 14px;display:flex;flex-direction:column;gap:12px;}
+.view h1{font-size:25px;line-height:1.2;}
+.sub{color:var(--muted);font-size:13.5px;margin-top:-6px;}
+.sec{display:flex;align-items:baseline;justify-content:space-between;margin-top:6px;}
+.sec b{font-size:15px;}
+.sec a{color:var(--leaf-text);font-size:13px;font-weight:800;}
+.card{background:var(--surface);border-radius:var(--r-l);padding:14px;box-shadow:var(--soft-sm),var(--clay);}
+.stack{display:grid;gap:11px;}
+.center-link{align-self:center;color:var(--faint);font-size:13px;font-weight:700;padding:6px 12px;border-radius:999px;}
+
+/* 列表行 */
+.row-card{display:flex;align-items:center;gap:12px;background:var(--surface);border-radius:var(--r-l);padding:10px 12px;box-shadow:var(--soft-sm),var(--clay);}
+.row-card .thumb{width:52px;height:52px;flex:none;}
+.row-card .txt{flex:1;min-width:0;}
+.row-card b{display:block;font-size:15px;}
+.row-card span{color:var(--muted);font-size:12.5px;}
+.link-card{display:flex;align-items:center;gap:12px;background:var(--surface);border-radius:var(--r-l);padding:12px;box-shadow:var(--soft-sm),var(--clay);}
+.link-card .tile{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--leaf-soft);color:var(--leaf-text);box-shadow:inset 0 1px 0 rgba(255,255,255,.8);flex:none;}
+
+/* 主推卡 */
+.hero{position:relative;display:flex;align-items:center;justify-content:space-between;gap:8px;background:linear-gradient(#FFFFFF,#FBF7EF);border-radius:var(--r-xl);padding:16px 14px 16px 18px;box-shadow:var(--soft),var(--clay);}
+.hero-text{flex:1;min-width:0;}
+.hero .eyebrow{color:var(--leaf-text);}
+.hero h2{font-size:26px;line-height:1.15;margin:4px 0 4px;}
+.hero p{color:var(--ink2);font-size:13px;margin-bottom:10px;}
+.hero-art{width:104px;height:104px;flex:none;transform:rotate(6deg);filter:drop-shadow(0 8px 10px rgba(120,100,70,.28));}
+.hero-critter{position:absolute;right:14px;top:-20px;}
+
+/* 底部导航 */
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin:0 14px 14px;padding:8px 8px 6px;border-radius:34px;background:var(--surface);box-shadow:var(--soft),var(--clay);}
+.tab{display:grid;justify-items:center;gap:1px;padding:2px 0 3px;border-radius:24px;color:var(--muted);font-size:11px;font-weight:800;}
+.tab .ico{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;padding:7px;}
+.tab[aria-current="page"]{color:var(--leaf-text);}
+.tab[aria-current="page"] .ico{background:var(--leaf-soft);box-shadow:inset 0 1px 0 rgba(255,255,255,.85);}
+
+/* 对局 */
+.turn{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+.turn h1{font-size:22px;}
+.seats{display:grid;grid-template-columns:1fr 1fr;gap:10px;}
+.seat{position:relative;display:flex;align-items:center;gap:9px;background:var(--surface);border-radius:24px;padding:9px 10px;box-shadow:var(--soft-sm),var(--clay);}
+.seat.on{background:linear-gradient(var(--leaf-soft),#F7FAF2);box-shadow:0 0 0 1.5px #CFE4BC,var(--soft-sm),var(--clay);}
+.seat .who b{display:block;font-size:13px;}
+.seat .who span{font-size:11px;color:var(--muted);}
+.seat .turn-dot{position:absolute;right:10px;top:10px;width:9px;height:9px;border-radius:50%;background:var(--leaf);box-shadow:0 0 0 3px var(--leaf-soft);}
+.board{width:100%;aspect-ratio:1;border-radius:28px;box-shadow:0 18px 30px -20px rgba(120,100,70,.45),0 3px 8px -5px rgba(120,100,70,.16);}
+.board svg{width:100%;height:100%;display:block;border-radius:26px;}
+.hint{display:flex;align-items:center;gap:8px;align-self:flex-start;background:var(--surface);border-radius:999px;padding:7px 14px;font-size:12.5px;color:var(--ink2);font-weight:700;box-shadow:var(--soft-sm);}
+.hint i{width:8px;height:8px;border-radius:50%;background:var(--leaf);}
+.actions{display:flex;gap:10px;align-items:center;}
+.actions .grow{flex:1;}
+.chips{display:flex;gap:8px;flex-wrap:wrap;}
+.chip{background:var(--surface);border-radius:999px;padding:7px 14px;font-size:11.5px;font-weight:800;color:var(--ink2);box-shadow:var(--soft-sm),var(--clay);}
+.chip.on{background:var(--leaf-soft);color:var(--leaf-text);box-shadow:inset 0 0 0 1.5px #CFE4BC;}
+
+/* 结算 */
+.result{position:relative;overflow:hidden;text-align:center;background:linear-gradient(#FFFDF5,#FFF1D2);border-radius:34px;padding:20px 16px 16px;box-shadow:0 20px 34px -22px rgba(180,140,60,.5),var(--clay);}
+.result.loss{background:linear-gradient(#FFF9FA,#FFE9EE);box-shadow:0 20px 34px -22px rgba(190,90,110,.45),var(--clay);}
+.result h2{font-size:26px;margin:6px 0 2px;}
+.result p{color:var(--ink2);font-size:13px;margin-bottom:12px;}
+.stats{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px;}
+.stat{background:rgba(255,255,255,.86);border-radius:18px;padding:9px;box-shadow:var(--soft-sm);}
+.stat b{display:block;font-size:13px;}
+.stat span{font-size:12px;color:var(--muted);font-weight:800;}
+.stat.win span{color:var(--rose);}
+.confetti{position:absolute;inset:0;pointer-events:none;}
+.confetti i{position:absolute;width:9px;height:9px;border-radius:50%;}
+
+/* 好友 */
+.friend{display:flex;align-items:center;gap:12px;}
+.friend .txt{flex:1;}
+.friend b{display:block;font-size:15px;}
+.friend span{font-size:12px;color:var(--muted);}
+.empty{display:grid;justify-items:center;gap:6px;text-align:center;padding:18px 12px;}
+.empty b{font-size:15px;}
+.empty span{font-size:12.5px;color:var(--muted);}
+
+/* 足球 */
+.band{display:flex;align-items:center;justify-content:space-between;gap:8px;background:var(--surface);border-radius:24px;padding:10px 12px;box-shadow:var(--soft-sm),var(--clay);}
+.band .side{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:800;}
+.band .score{font-size:24px;font-weight:800;letter-spacing:.04em;}
+.band .round{font-size:11px;color:var(--muted);text-align:center;}
+.pitch{width:100%;border-radius:28px;box-shadow:0 18px 30px -20px rgba(90,140,70,.45),0 3px 8px -5px rgba(90,140,70,.16);}
+.pitch svg{width:100%;height:auto;display:block;border-radius:26px;}
+.cmds{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;}
+.cmd{display:grid;justify-items:center;gap:3px;padding:10px 4px;background:var(--surface);border-radius:20px;font-size:13px;font-weight:800;box-shadow:var(--soft-sm),var(--clay);}
+.cmd span{font-size:11px;color:var(--muted);font-weight:700;}
+.cmd.on{background:var(--leaf-soft);color:var(--leaf-text);box-shadow:0 0 0 1.5px #CFE4BC,var(--soft-sm);}
+
+.notes{color:var(--ink2);font-size:13.5px;display:grid;gap:8px;}
+.notes b{color:var(--ink);}
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs id="defs"></defs></svg>
+
+<div class="page">
+
+  <header class="mast">
+    <div>
+      <span class="eyebrow">棋间 · 视觉方案 02</span>
+      <h1>毛茸茸的棋桌，<br>和好友慢慢下一盘。</h1>
+      <p>参考「小日常」那种奶油底 + 嫩叶绿、软陶质感、柔和阴影的画风：没有深色描边，按钮和卡片像可以捏一下的软糖。玩法、文案、联机和 AI 全部不动，只换外观。</p>
+      <div class="principles">
+        <div class="principle"><b>软陶质感</b><span>大圆角 + 顶亮底暗的渐变，柔和弥散阴影。</span></div>
+        <div class="principle"><b>奶油 + 嫩叶绿</b><span>暖奶油底，叶绿主操作，粉、黄、天蓝点缀。</span></div>
+        <div class="principle"><b>动物伙伴</b><span>八种圆滚滚的小动物，自己是猫，好友是熊。</span></div>
+        <div class="principle"><b>有弹性</b><span>落子、按钮、结算都用弹簧动画，赢了撒彩屑。</span></div>
+      </div>
+    </div>
+    <div class="mast-art" id="hill"></div>
+  </header>
+
+  <section>
+    <div class="sec-head"><h2>设计令牌</h2><span>App 端全部写在 QPalette / QType 里</span></div>
+    <div class="grid3">
+      <div class="panel">
+        <h3>底色与文字</h3>
+        <div class="swatches">
+          <div class="sw paper">奶油底<small>#F4F1E9</small></div>
+          <div class="sw scr">页面<small>#FBF7F1</small></div>
+          <div class="sw surface">卡片<small>#FFFFFF</small></div>
+          <div class="sw surface2">内嵌<small>#F5F0E5</small></div>
+          <div class="sw surface3">弱化<small>#EBE5D8</small></div>
+          <div class="sw ink">文字<small>#4A433B</small></div>
+          <div class="sw ink2">次要<small>#6E655B</small></div>
+          <div class="sw muted">说明<small>#756C62</small></div>
+          <div class="sw faint">占位<small>#A8A096</small></div>
+          <div class="sw sage">远山绿<small>#B9CA8B</small></div>
+          <div class="sw butter">奶油黄<small>#FFD66B</small></div>
+          <div class="sw pink">腮红粉<small>#FFB3C1</small></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>主色与点缀</h3>
+        <div class="swatches">
+          <div class="sw leaf">嫩叶绿<small>#8CB765</small></div>
+          <div class="sw leaf2">亮叶绿<small>#A8D083</small></div>
+          <div class="sw leafsoft">选中底<small>#E9F3DE</small></div>
+          <div class="sw leaflip">按钮底边<small>#6E9A4C</small></div>
+          <div class="sw rose">草莓<small>#C23B5E</small></div>
+          <div class="sw rose2">草莓亮<small>#FF9DB0</small></div>
+          <div class="sw rosesoft">警示底<small>#FFE9EE</small></div>
+          <div class="sw peach">蜜桃<small>#FFB08A</small></div>
+          <div class="sw sky">天空<small>#A9D6F2</small></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>字体</h3>
+        <div class="type-row"><span>display</span><b class="t-display">轮到你落子</b></div>
+        <div class="type-row"><span>title</span><b class="t-title">五子棋</b></div>
+        <div class="type-row"><span>headline</span><b class="t-head">更多游戏</b></div>
+        <div class="type-row"><span>body</span><span class="t-body">黑白落子，五颗连成一线。</span></div>
+        <div class="type-row"><span>caption</span><span class="t-cap">十五路 · 自由规则</span></div>
+        <p style="margin-top:10px;font-size:12px;color:var(--muted)">原型用系统圆体预览；App 端默认用系统粗体。要完全一致的话，需要打包一个开源圆体字（APK 会大几 MB）。</p>
+      </div>
+      <div class="panel">
+        <h3>圆角与软陶厚边</h3>
+        <div class="radii">
+          <div style="border-radius:14px">14</div>
+          <div style="border-radius:18px">18</div>
+          <div style="border-radius:24px">24</div>
+          <div style="border-radius:30px">30</div>
+          <div style="border-radius:999px">胶囊</div>
+        </div>
+        <p style="margin-top:12px;font-size:12.5px;color:var(--muted)">按钮和卡片都是胶囊 / 大圆角：顶部一条亮边、底部一条 3dp 的深色边，再加一层弥散阴影；按下时整体下沉 2dp 并略微缩小。</p>
+      </div>
+      <div class="panel">
+        <h3>动效</h3>
+        <ul class="motion">
+          <li>按钮按下：下沉缩小，松开带一点过冲弹回。</li>
+          <li>落子：从 0.55 弹到 1，带一点过冲。</li>
+          <li>胜线：弹簧拉出，略微过冲后停住。</li>
+          <li>结算卡：从小放大弹入。</li>
+          <li>获胜：棋盘上撒一层约 0.9 秒的彩屑。</li>
+        </ul>
+      </div>
+      <div class="panel">
+        <h3>对比度</h3>
+        <p style="font-size:13px;color:var(--ink2)">正文对奶油底 8.8:1；主按钮用深叶绿字配嫩叶绿底 5.7:1（白字配这个绿只有 2.6:1，所以不用白字）；警示草莓 4.6:1。蜜桃、奶油黄、天空、腮红粉只做填充，不做文字颜色。</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>动物伙伴</h2><span>全部用代码现画，不引入图片资源</span></div>
+    <div class="critters" id="critters"></div>
+    <div class="panel" style="margin-top:18px">
+      <h3>尺寸与表情</h3>
+      <div class="sizes">
+        <div><span class="critter" data-critter="cat" data-size="20"></span>20dp 座位徽章</div>
+        <div><span class="critter" data-critter="bear" data-size="34"></span>34dp 头像</div>
+        <div><span class="critter" data-critter="bunny" data-size="56"></span>56dp 结算</div>
+        <div><span class="critter" data-critter="fox" data-size="84"></span>84dp 空状态</div>
+        <div><span class="critter" data-critter="cat" data-mood="happy" data-size="56"></span>开心</div>
+        <div><span class="critter" data-critter="cat" data-mood="sad" data-size="56"></span>难过</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>组件</h2><span>按钮、标签、输入、对话框</span></div>
+    <div class="grid3">
+      <div class="panel">
+        <h3>按钮</h3>
+        <div class="comp">
+          <button class="btn primary">进入棋桌</button>
+          <button class="btn secondary">人机对战</button>
+          <button class="btn outline">创建邀请码房间</button>
+          <button class="btn ghost">认输</button>
+          <button class="btn danger">解除配对</button>
+          <button class="btn primary sm"><span data-ic="next"></span>确认 J8</button>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>标签与提示</h3>
+        <div class="comp">
+          <span class="tag">已连接</span>
+          <span class="tag quiet">筹备中</span>
+          <span class="tag warm">对方忙</span>
+          <span class="tag plain">第 7 / 24 回合</span>
+          <span class="chip">简单</span>
+          <span class="chip">普通</span>
+          <span class="chip">困难</span>
+        </div>
+        <div class="comp" style="margin-top:12px">
+          <div class="hint"><i></i>已选 J8，可以重选</div>
+          <div class="hint" style="color:var(--rose)"><i style="background:var(--rose2)"></i>将军！必须应将</div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>输入与邀请码</h3>
+        <div class="stack">
+          <div class="field focus"><span>粘贴游戏邀请码</span></div>
+          <div class="field"><span>中继地址（https://）</span></div>
+          <div class="code"><b>Q</b><b>J</b><b>7</b><b>K</b><b>2</b><b>M</b></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>对话框</h3>
+        <div class="dialog">
+          <h4>确认认输？</h4>
+          <p>这一局会直接判负，好友会看到结果。</p>
+          <div class="row"><button class="btn ghost sm" style="flex:1">再想想</button><button class="btn danger sm" style="flex:1">确认认输</button></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>座位</h3>
+        <div class="seats">
+          <div class="seat on"><i class="turn-dot"></i><span class="critter" data-critter="cat" data-size="34"></span><div class="who"><b>棋间 · 黑</b><span>你 · 当前回合</span></div></div>
+          <div class="seat"><span class="critter" data-critter="bear" data-size="34"></span><div class="who"><b>桔木 · 白</b><span>好友</span></div></div>
+        </div>
+      </div>
+      <div class="panel">
+        <h3>底部导航</h3>
+        <div class="tabs" style="margin:0">
+          <div class="tab" aria-current="page"><span class="ico"><span data-clay="board"></span></span>游戏</div>
+          <div class="tab"><span class="ico"><span data-clay="friends"></span></span>好友</div>
+          <div class="tab"><span class="ico"><span data-clay="mail"></span></span>邀请</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>核心界面</h2><span>六屏，覆盖大厅、对局、结算、好友和足球</span></div>
+    <div class="frames">
+
+      <figure class="frame">
+        <figcaption><b>游戏列表</b><span>主推棋桌、更多游戏、邀请码入口</span></figcaption>
+        <div class="phone"><div class="screen">
+          <div class="scene-top">
+            <div class="appbar">
+              <div class="brand"><span class="brand-mark"><span class="critter" data-critter="cat" data-size="30"></span></span><b>棋间</b></div>
+              <button class="iconbtn" aria-label="邀请"><span data-ic="mail"></span><i class="dot"></i></button>
+            </div>
+            <div class="scene-row">
+              <div class="scene-title">
+                <h1>游戏</h1>
+                <p class="sub">挑一款游戏，约好友下一盘。</p>
+              </div>
+              <div class="scene-art" data-art="scene"></div>
+            </div>
+          </div>
+          <div class="view">
+            <div class="hero">
+              <div class="hero-text">
+                <span class="eyebrow">01 / 好友棋桌</span>
+                <h2>五子棋</h2>
+                <p>五颗连成一线。</p>
+                <button class="btn primary sm"><span data-ic="next"></span>进入棋桌</button>
+              </div>
+              <div class="hero-art" data-board="gomoku-mini"></div>
+              <span class="hero-critter critter" data-critter="bear" data-size="44"></span>
+            </div>
+            <div class="sec"><b>更多游戏</b><a>下一款</a></div>
+            <div class="row-card">
+              <div class="thumb" data-board="reversi-mini"></div>
+              <div class="txt"><b>黑白棋</b><span>翻转棋子，占更多格子</span></div>
+              <span class="tag quiet">筹备中</span>
+            </div>
+            <div class="row-card">
+              <div class="thumb" data-board="c4-mini"></div>
+              <div class="txt"><b>四子棋</b><span>投子连四，先连成者胜</span></div>
+              <span class="tag">可玩</span>
+            </div>
+            <div class="sec"><b>加入好友房间</b></div>
+            <div class="link-card">
+              <span class="tile"><span data-ic="link"></span></span>
+              <div class="txt" style="flex:1"><b style="display:block;font-size:15px">输入游戏邀请码</b><span style="color:var(--muted);font-size:12.5px">不用先配对，也能下一盘</span></div>
+              <span data-ic="next" style="color:var(--faint)"></span>
+            </div>
+            <span class="center-link">联机诊断</span>
+          </div>
+          <div class="tabs">
+            <div class="tab" aria-current="page"><span class="ico"><span data-clay="board"></span></span>游戏</div>
+            <div class="tab"><span class="ico"><span data-clay="friends"></span></span>好友</div>
+            <div class="tab"><span class="ico"><span data-clay="mail"></span></span>邀请</div>
+          </div>
+        </div></div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>棋桌详情</b><span>人机、邀请好友、邀请码房间三条开局路径</span></figcaption>
+        <div class="phone"><div class="screen">
+          <div class="appbar">
+            <button class="iconbtn" aria-label="返回"><span data-ic="back"></span></button>
+            <b style="font-size:16px">五子棋</b>
+            <button class="iconbtn" aria-label="更多"><span data-ic="more"></span></button>
+          </div>
+          <div class="view">
+            <div class="card" style="display:flex;gap:12px;align-items:center">
+              <span class="critter" data-critter="bear" data-size="56"></span>
+              <div style="flex:1">
+                <b style="font-size:17px">五子棋</b>
+                <p style="color:var(--muted);font-size:12.5px">十五路 · 自由规则</p>
+              </div>
+              <button class="btn secondary sm"><span data-ic="book"></span>规则</button>
+            </div>
+            <div class="stack">
+              <button class="btn primary"><span data-ic="cpu"></span>人机对战</button>
+              <button class="btn secondary"><span data-ic="friends"></span>邀请好友</button>
+              <button class="btn outline"><span data-ic="link"></span>创建邀请码房间</button>
+            </div>
+            <div class="sec"><b>规则</b></div>
+            <div class="card" style="font-size:13px;color:var(--ink2)">15 × 15 棋盘，黑先白后，无禁手。率先横、竖或斜向连成五颗或更多棋子的一方获胜。棋盘下满且无人连五则为和局。</div>
+            <div class="sec"><b>人机难度</b></div>
+            <div class="chips"><span class="chip">简单</span><span class="chip on">普通</span><span class="chip">困难</span></div>
+          </div>
+          <div class="tabs">
+            <div class="tab" aria-current="page"><span class="ico"><span data-clay="board"></span></span>游戏</div>
+            <div class="tab"><span class="ico"><span data-clay="friends"></span></span>好友</div>
+            <div class="tab"><span class="ico"><span data-clay="mail"></span></span>邀请</div>
+          </div>
+        </div></div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>五子棋对局</b><span>奶油饼干棋盘、软糖棋子、预选后确认</span></figcaption>
+        <div class="phone"><div class="screen">
+          <div class="appbar">
+            <button class="iconbtn" aria-label="返回"><span data-ic="back"></span></button>
+            <b style="font-size:16px">五子棋</b>
+            <button class="iconbtn" aria-label="更多"><span data-ic="more"></span></button>
+          </div>
+          <div class="view">
+            <div class="turn"><h1>轮到你落子</h1><span class="tag">已连接</span></div>
+            <div class="seats">
+              <div class="seat on"><i class="turn-dot"></i><span class="critter" data-critter="cat" data-size="34"></span><div class="who"><b>棋间 · 黑</b><span>你 · 当前回合</span></div></div>
+              <div class="seat"><span class="critter" data-critter="bear" data-size="34"></span><div class="who"><b>桔木 · 白</b><span>好友</span></div></div>
+            </div>
+            <div class="board" data-board="gomoku"></div>
+            <div class="hint"><i></i>已选 J8，可以重选</div>
+            <div class="actions"><button class="btn ghost"><span data-ic="flag"></span>认输</button><button class="btn primary grow">确认 J8</button></div>
+          </div>
+        </div></div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>对局结算</b><span>表情动物 + 彩屑，胜利用奶油金、失败用腮红粉</span></figcaption>
+        <div class="phone"><div class="screen">
+          <div class="appbar">
+            <button class="iconbtn" aria-label="返回"><span data-ic="back"></span></button>
+            <b style="font-size:16px">五子棋</b>
+            <button class="iconbtn" aria-label="更多"><span data-ic="more"></span></button>
+          </div>
+          <div class="view">
+            <div class="result">
+              <div class="confetti" id="confetti"></div>
+              <span class="critter" data-critter="cat" data-mood="happy" data-size="76"></span>
+              <h2>你赢了</h2>
+              <p>五颗连成一线，干净利落。</p>
+              <div class="stats">
+                <div class="stat win"><b>棋间 · 黑</b><span>胜</span></div>
+                <div class="stat"><b>桔木 · 白</b><span>负</span></div>
+              </div>
+              <div class="actions"><button class="btn ghost grow">回到游戏</button><button class="btn primary grow">再约一局</button></div>
+            </div>
+            <div class="card" style="display:flex;gap:12px;align-items:center">
+              <span class="critter" data-critter="bear" data-mood="sad" data-size="44"></span>
+              <div style="flex:1;font-size:13px;color:var(--ink2)">好友正在看结算，可以再约一局，或者换个游戏。</div>
+            </div>
+            <div class="sec"><b>最近一手</b></div>
+            <div class="card" style="display:flex;gap:10px;align-items:center;font-size:13px;color:var(--ink2)"><span class="chip">第 37 手</span>黑棋落在 J8，连成五颗。</div>
+          </div>
+        </div></div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>好友</b><span>好友卡片、在线状态、添加好友</span></figcaption>
+        <div class="phone"><div class="screen">
+          <div class="appbar">
+            <div class="brand"><span class="brand-mark"><span class="critter" data-critter="cat" data-size="30"></span></span><b>棋间</b></div>
+            <button class="iconbtn" aria-label="添加好友"><span data-ic="plus"></span></button>
+          </div>
+          <div class="view">
+            <h1>好友</h1>
+            <p class="sub">配对之后，就能直接约一盘棋。</p>
+            <div class="card friend">
+              <span class="critter" data-critter="bear" data-size="48"></span>
+              <div class="txt"><b>桔木</b><span>上次一起下棋：昨天</span></div>
+              <span class="tag">在线</span>
+            </div>
+            <div class="actions">
+              <button class="btn primary grow"><span data-ic="mail"></span>邀请下棋</button>
+              <button class="btn outline">配对管理</button>
+            </div>
+            <div class="sec"><b>添加好友</b></div>
+            <div class="card stack">
+              <div class="field"><span>粘贴配对码</span></div>
+              <div class="actions"><button class="btn secondary grow">确认配对</button><button class="btn ghost"><span data-ic="share"></span>分享我的码</button></div>
+            </div>
+            <div class="card empty">
+              <span class="critter" data-critter="fox" data-size="64"></span>
+              <b>还没有其他好友</b>
+              <span>把配对码发给朋友，或者直接开一个邀请码房间。</span>
+            </div>
+          </div>
+          <div class="tabs">
+            <div class="tab"><span class="ico"><span data-clay="board"></span></span>游戏</div>
+            <div class="tab" aria-current="page"><span class="ico"><span data-clay="friends"></span></span>好友</div>
+            <div class="tab"><span class="ico"><span data-clay="mail"></span></span>邀请</div>
+          </div>
+        </div></div>
+      </figure>
+
+      <figure class="frame">
+        <figcaption><b>指令足球</b><span>软糖草地、动物球员、笑脸球、同时出招</span></figcaption>
+        <div class="phone"><div class="screen">
+          <div class="appbar">
+            <button class="iconbtn" aria-label="返回"><span data-ic="back"></span></button>
+            <b style="font-size:16px">指令足球</b>
+            <button class="iconbtn" aria-label="更多"><span data-ic="more"></span></button>
+          </div>
+          <div class="view">
+            <div class="band">
+              <div class="side"><span class="critter" data-critter="cat" data-size="34"></span>你</div>
+              <div style="text-align:center"><div class="score">1 : 0</div><div class="round">第 7 / 24 回合</div></div>
+              <div class="side">好友<span class="critter" data-critter="bear" data-size="34"></span></div>
+            </div>
+            <div class="pitch" data-board="football"></div>
+            <div class="hint"><i></i>你持球：带球、护球或射门</div>
+            <div class="cmds">
+              <div class="cmd on"><span data-ic="right"></span>带球<span>向前一格</span></div>
+              <div class="cmd"><span data-ic="up"></span>护球<span>挡住抢断</span></div>
+              <div class="cmd"><span data-ic="flag"></span>射门<span>门前两列</span></div>
+            </div>
+          </div>
+        </div></div>
+      </figure>
+
+    </div>
+  </section>
+
+  <section>
+    <div class="sec-head"><h2>落地说明</h2><span>改版只动外观</span></div>
+    <div class="panel notes">
+      <p><b>不动：</b>玩法、状态、联机、AI 和全部文案；棋盘点击坐标与读屏描述；足球的出招时序。</p>
+      <p><b>要改：</b>颜色、圆角、软陶厚边、字体粗细、吉祥物、棋子画法、动效。</p>
+      <p><b>深色模式：</b>这一版先只做浅色奶油底，深色模式下也显示浅色。</p>
+      <p><b>字体：</b>原型用系统圆体预览，App 端默认系统粗体；要一致可后续打包开源圆体字。</p>
+      <p><b>软陶质感在 Compose 里怎么画：</b>面用上下渐变，底边用一条 3dp 的深色描边，阴影用带色 ambient / spot 的软阴影；吉祥物和棋子用径向渐变 + 一层高光，不用任何图片资源。</p>
+    </div>
+  </section>
+
+</div>
+
+<script>
+const INK = '#3A2E28';
+const CLAY = {
+  cat:   { name:'猫', role:'自己', fur:['#FFF6E6','#FFDFB8','#EFC296'], ear:['#FFDDB0','#E7AC78'], inner:'#FFB3C1', nose:'#F0808E' },
+  bear:  { name:'熊', role:'好友', fur:['#F8DDC2','#E4B68E','#C9956B'], ear:['#DBA97C','#BB8458'], inner:'#F8DEC6', muzzle:'#FFF7EC', nose:'#3A2E28' },
+  bunny: { name:'兔', role:'井字棋', fur:['#FFFFFF','#FDF5EE','#E7D9CD'], ear:['#FFFFFF','#F3E7DC'], inner:'#FFC4D0', nose:'#F0808E' },
+  frog:  { name:'蛙', role:'指令足球', fur:['#DDF6D3','#B0E49E','#86CA79'], belly:'#F2FBEC', nose:'#3A2E28' },
+  duck:  { name:'鸭', role:'四子棋', fur:['#FFF5BF','#FFE17E','#F1C350'], beak:['#FFCC92','#FF9E58'], nose:'#3A2E28' },
+  pig:   { name:'猪', role:'筹备中', fur:['#FFE4EA','#FFC7D3','#EF9FB3'], ear:['#FFCCD8','#EC9EB3'], snout:['#FFB4C3','#EE8FA6'], nose:'#3A2E28' },
+  fox:   { name:'狐', role:'中国象棋', fur:['#FFDDC0','#FFB680','#EC8F54'], ear:['#F79C60','#D8753A'], cheek:'#FFF9F1', nose:'#3A2E28' },
+  panda: { name:'熊猫', role:'黑白棋', fur:['#FFFFFF','#FBF6F0','#E1D5C9'], ear:['#5E4E47','#3A2E28'], nose:'#3A2E28' },
+};
+
+function buildDefs() {
+  let s = `
+    <filter id="b2" x="-40%" y="-40%" width="180%" height="180%"><feGaussianBlur stdDeviation="2"/></filter>
+    <filter id="b4" x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="4"/></filter>
+    <radialGradient id="gB" cx="34%" cy="28%" r="78%"><stop offset="0" stop-color="#7C6A61"/><stop offset=".55" stop-color="#43342E"/><stop offset="1" stop-color="#261C19"/></radialGradient>
+    <radialGradient id="gW" cx="34%" cy="28%" r="78%"><stop offset="0" stop-color="#FFFFFF"/><stop offset=".6" stop-color="#FCF7EE"/><stop offset="1" stop-color="#E2D6C3"/></radialGradient>
+    <radialGradient id="gS" cx="34%" cy="28%" r="78%"><stop offset="0" stop-color="#FFC7D3"/><stop offset=".6" stop-color="#FF9DB0"/><stop offset="1" stop-color="#E9748F"/></radialGradient>
+    <radialGradient id="gY" cx="34%" cy="28%" r="78%"><stop offset="0" stop-color="#FFF3B8"/><stop offset=".6" stop-color="#FFD66B"/><stop offset="1" stop-color="#EDB23F"/></radialGradient>
+    <linearGradient id="gBoard" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#FFFBF1"/><stop offset="1" stop-color="#F6E8D0"/></linearGradient>
+    <linearGradient id="gSage" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#E3F0D2"/><stop offset="1" stop-color="#C4DBA8"/></linearGradient>
+    <linearGradient id="gSky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#D6ECFA"/><stop offset="1" stop-color="#B3D9F3"/></linearGradient>
+    <linearGradient id="gGrass" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#DDF2CB"/><stop offset="1" stop-color="#B7DE9D"/></linearGradient>
+    <linearGradient id="gHill" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C9DA9E"/><stop offset="1" stop-color="#A9C07E"/></linearGradient>
+    <radialGradient id="ciBoard" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#FFFCF4"/><stop offset="1" stop-color="#F1E2C6"/></radialGradient>
+    <radialGradient id="ciBear" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#F3CDA9"/><stop offset="1" stop-color="#C9956B"/></radialGradient>
+    <radialGradient id="ciMail" cx="35%" cy="28%" r="80%"><stop offset="0" stop-color="#FFFFFF"/><stop offset="1" stop-color="#EFE6D8"/></radialGradient>
+    <linearGradient id="ciLeaf" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#B9DE98"/><stop offset="1" stop-color="#7FB55C"/></linearGradient>`;
+  for (const [k, c] of Object.entries(CLAY)) {
+    s += `<radialGradient id="fur-${k}" cx="34%" cy="26%" r="82%"><stop offset="0" stop-color="${c.fur[0]}"/><stop offset=".58" stop-color="${c.fur[1]}"/><stop offset="1" stop-color="${c.fur[2]}"/></radialGradient>`;
+    if (c.ear) s += `<linearGradient id="ear-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.ear[0]}"/><stop offset="1" stop-color="${c.ear[1]}"/></linearGradient>`;
+    if (c.beak) s += `<linearGradient id="beak-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.beak[0]}"/><stop offset="1" stop-color="${c.beak[1]}"/></linearGradient>`;
+    if (c.snout) s += `<linearGradient id="snout-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c.snout[0]}"/><stop offset="1" stop-color="${c.snout[1]}"/></linearGradient>`;
+  }
+  return s;
+}
+document.getElementById('defs').innerHTML = buildDefs();
+
+function eye(x, y, mood) {
+  if (mood === 'happy') return `<path d="M${x - 6.5} ${y + 1.5} q6.5 -8.5 13 0" fill="none" stroke="${INK}" stroke-width="3" stroke-linecap="round"/>`;
+  return `<ellipse cx="${x}" cy="${y}" rx="5.2" ry="6.4" fill="${INK}"/><circle cx="${x - 1.7}" cy="${y - 2.3}" r="2.2" fill="#fff" opacity=".95"/><circle cx="${x + 2}" cy="${y + 2.4}" r="1.1" fill="#fff" opacity=".7"/>`;
+}
+const cheeks = `<ellipse cx="21" cy="69" rx="8.5" ry="5.2" fill="#FF8FA3" opacity=".55" filter="url(#b2)"/>
+  <ellipse cx="79" cy="69" rx="8.5" ry="5.2" fill="#FF8FA3" opacity=".55" filter="url(#b2)"/>`;
+
+function mouth(mood, y = 70) {
+  if (mood === 'happy') return `<path d="M43.5 ${y - 1} q6.5 7 13 0 z" fill="#F0808E" stroke="${INK}" stroke-width="2" stroke-linejoin="round"/>`;
+  if (mood === 'sad') return `<path d="M45 ${y + 2} q5 -3.6 10 0" fill="none" stroke="${INK}" stroke-width="2.2" stroke-linecap="round"/>`;
+  return `<path d="M44.5 ${y} q2.8 2.8 5.5 0 q2.7 2.8 5.5 0" fill="none" stroke="${INK}" stroke-width="2.2" stroke-linecap="round"/>`;
+}
+
+function head(kind, mood) {
+  const c = CLAY[kind];
+  let ears = '', face = '', eyes = eye(33, 60, mood) + eye(67, 60, mood);
+  switch (kind) {
+    case 'cat':
+      ears = `<path d="M13 46 L15 15 Q16 9 22 11 L46 28 Z" fill="url(#ear-${kind})"/><path d="M87 46 L85 15 Q84 9 78 11 L54 28 Z" fill="url(#ear-${kind})"/>
+        <path d="M21 31 L22 19 L34 27 Z" fill="${c.inner}" opacity=".85"/><path d="M79 31 L78 19 L66 27 Z" fill="${c.inner}" opacity=".85"/>`;
+      face = `<ellipse cx="50" cy="66" rx="3" ry="2.3" fill="${c.nose}"/>${mouth(mood, 70)}`;
+      break;
+    case 'bear':
+      ears = `<circle cx="20" cy="28" r="15" fill="url(#ear-${kind})"/><circle cx="80" cy="28" r="15" fill="url(#ear-${kind})"/>
+        <circle cx="20" cy="29" r="7.5" fill="${c.inner}"/><circle cx="80" cy="29" r="7.5" fill="${c.inner}"/>`;
+      face = `<ellipse cx="50" cy="70.5" rx="13" ry="9.5" fill="${c.muzzle}"/><ellipse cx="50" cy="66" rx="4" ry="2.9" fill="${c.nose}"/>${mouth(mood, 70.5)}`;
+      break;
+    case 'bunny':
+      ears = `<ellipse cx="33" cy="22" rx="10" ry="22" transform="rotate(-12 33 22)" fill="url(#ear-${kind})"/>
+        <ellipse cx="67" cy="22" rx="10" ry="22" transform="rotate(12 67 22)" fill="url(#ear-${kind})"/>
+        <ellipse cx="33" cy="23" rx="4.8" ry="14" transform="rotate(-12 33 23)" fill="${c.inner}" opacity=".85"/>
+        <ellipse cx="67" cy="23" rx="4.8" ry="14" transform="rotate(12 67 23)" fill="${c.inner}" opacity=".85"/>`;
+      face = `<ellipse cx="50" cy="66" rx="3" ry="2.3" fill="${c.nose}"/>${mouth(mood, 70)}`;
+      break;
+    case 'frog':
+      ears = `<circle cx="27" cy="32" r="15" fill="url(#fur-${kind})"/><circle cx="73" cy="32" r="15" fill="url(#fur-${kind})"/>`;
+      eyes = '';
+      face = `<circle cx="27" cy="32" r="8.8" fill="#fff"/><circle cx="73" cy="32" r="8.8" fill="#fff"/>
+        <circle cx="28" cy="33" r="5" fill="${INK}"/><circle cx="72" cy="33" r="5" fill="${INK}"/>
+        <circle cx="26.4" cy="31.2" r="1.8" fill="#fff"/><circle cx="70.4" cy="31.2" r="1.8" fill="#fff"/>
+        <path d="M38 68 q12 8 24 0" fill="none" stroke="${INK}" stroke-width="2.6" stroke-linecap="round"/>`;
+      break;
+    case 'duck':
+      ears = `<path d="M42 24 q3 -13 11 -8 q-3 5 1 9 z" fill="url(#fur-${kind})"/>`;
+      face = `<path d="M37 66 q13 -7 26 0 q-13 10 -26 0 z" fill="url(#beak-${kind})"/>`;
+      break;
+    case 'pig':
+      ears = `<path d="M16 43 L19 19 Q20 14 25 16 L43 28 Z" fill="url(#ear-${kind})"/><path d="M84 43 L81 19 Q80 14 75 16 L57 28 Z" fill="url(#ear-${kind})"/>`;
+      face = `<ellipse cx="50" cy="67" rx="12" ry="8.4" fill="url(#snout-${kind})"/>
+        <ellipse cx="45.6" cy="67" rx="2" ry="2.9" fill="#C96A83" opacity=".8"/><ellipse cx="54.4" cy="67" rx="2" ry="2.9" fill="#C96A83" opacity=".8"/>`;
+      break;
+    case 'fox':
+      ears = `<path d="M14 47 L15 16 Q16 11 21 13 L46 29 Z" fill="url(#ear-${kind})"/><path d="M86 47 L85 16 Q84 11 79 13 L54 29 Z" fill="url(#ear-${kind})"/>
+        <path d="M20 26 L20 17 L31 23 Z" fill="${INK}" opacity=".85"/><path d="M80 26 L80 17 L69 23 Z" fill="${INK}" opacity=".85"/>`;
+      face = `<ellipse cx="27" cy="74" rx="13" ry="9.5" fill="${c.cheek}" filter="url(#b2)"/><ellipse cx="73" cy="74" rx="13" ry="9.5" fill="${c.cheek}" filter="url(#b2)"/>
+        <ellipse cx="50" cy="66" rx="3.2" ry="2.4" fill="${c.nose}"/>${mouth(mood, 70)}`;
+      break;
+    case 'panda':
+      ears = `<circle cx="20" cy="28" r="15" fill="url(#ear-${kind})"/><circle cx="80" cy="28" r="15" fill="url(#ear-${kind})"/>`;
+      eyes = '';
+      face = `<ellipse cx="33" cy="60" rx="10" ry="12" transform="rotate(-18 33 60)" fill="${c.ear[1]}"/>
+        <ellipse cx="67" cy="60" rx="10" ry="12" transform="rotate(18 67 60)" fill="${c.ear[1]}"/>
+        <circle cx="34.4" cy="58.4" r="3.5" fill="#fff"/><circle cx="65.6" cy="58.4" r="3.5" fill="#fff"/>
+        <circle cx="35.4" cy="59.6" r="1.9" fill="${INK}"/><circle cx="64.6" cy="59.6" r="1.9" fill="${INK}"/>
+        <ellipse cx="50" cy="66" rx="3.2" ry="2.4" fill="${c.nose}"/>${mouth(mood, 70)}`;
+      break;
+  }
+  return `${ears}
+    <ellipse cx="50" cy="60" rx="40" ry="35" fill="${c.fur[2]}"/>
+    <ellipse cx="50" cy="56.5" rx="40" ry="35" fill="url(#fur-${kind})"/>
+    <ellipse cx="34" cy="36" rx="18" ry="9.5" fill="#fff" opacity=".5" transform="rotate(-22 34 36)" filter="url(#b2)"/>
+    ${eyes}${cheeks}${face}`;
+}
+
+function critter(kind, mood = 'calm') {
+  const c = CLAY[kind];
+  return `<svg viewBox="0 0 100 100" role="img" aria-label="${c.name}">${head(kind, mood)}</svg>`;
+}
+function place(kind, mood, x, y, w) {
+  return `<svg x="${x}" y="${y}" width="${w}" height="${w}" viewBox="0 0 100 100">${head(kind, mood)}</svg>`;
+}
+
+const ICONS = {
+  back: '<polyline points="15 5 8 12 15 19"/>',
+  next: '<polyline points="9 5 16 12 9 19"/>',
+  close: '<line x1="6" y1="6" x2="18" y2="18"/><line x1="18" y1="6" x2="6" y2="18"/>',
+  more: '<circle cx="6" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="18" cy="12" r="1.4"/>',
+  plus: '<line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>',
+  mail: '<rect x="3" y="5" width="18" height="14" rx="4"/><polyline points="4 8 12 13 20 8"/>',
+  friends: '<circle cx="9" cy="8" r="3.2"/><path d="M3 19c.6-3.4 3-5.2 6-5.2s5.4 1.8 6 5.2"/><circle cx="17" cy="9" r="2.6"/><path d="M16.5 13.8c2.4.2 4.1 1.8 4.5 4.6"/>',
+  grid: '<rect x="4" y="4" width="16" height="16" rx="4"/><line x1="9.5" y1="4" x2="9.5" y2="20"/><line x1="14.5" y1="4" x2="14.5" y2="20"/><line x1="4" y1="9.5" x2="20" y2="9.5"/><line x1="4" y1="14.5" x2="20" y2="14.5"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.6 0l3-3a4 4 0 0 0-5.6-5.6l-1.2 1.2"/><path d="M14 10a4 4 0 0 0-5.6 0l-3 3a4 4 0 0 0 5.6 5.6l1.2-1.2"/>',
+  copy: '<rect x="8" y="8" width="12" height="12" rx="3"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  share: '<path d="M12 15V4"/><polyline points="8 8 12 4 16 8"/><path d="M5 13v5a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-5"/>',
+  download: '<path d="M12 4v11"/><polyline points="8 11 12 15 16 11"/><path d="M5 19h14"/>',
+  book: '<path d="M5 5a2 2 0 0 1 2-2h11v16H7a2 2 0 0 0-2 2z"/><line x1="5" y1="19" x2="5" y2="21"/>',
+  clock: '<circle cx="12" cy="12" r="8.5"/><polyline points="12 7.5 12 12 15 14"/>',
+  cpu: '<rect x="7" y="7" width="10" height="10" rx="2.5"/><path d="M10 4v3M14 4v3M10 17v3M14 17v3M4 10h3M4 14h3M17 10h3M17 14h3"/>',
+  flag: '<path d="M6 20V5"/><path d="M6 6h10l-2 3.5 2 3.5H6z"/>',
+  left: '<polyline points="14 6 8 12 14 18"/>',
+  right: '<polyline points="10 6 16 12 10 18"/>',
+  up: '<polyline points="6 14 12 8 18 14"/>',
+  down: '<polyline points="6 10 12 16 18 10"/>',
+};
+const ic = (name) => `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ''}</svg>`;
+
+const CLAYICONS = {
+  board: `<rect x="5" y="5" width="30" height="30" rx="10" fill="url(#ciBoard)"/>
+    <g stroke="#DCC8A8" stroke-width="1.5" stroke-linecap="round"><line x1="13.5" y1="11" x2="13.5" y2="29"/><line x1="20" y1="11" x2="20" y2="29"/><line x1="26.5" y1="11" x2="26.5" y2="29"/><line x1="10" y1="14.5" x2="30" y2="14.5"/><line x1="10" y1="20" x2="30" y2="20"/><line x1="10" y1="25.5" x2="30" y2="25.5"/></g>
+    <circle cx="13.5" cy="14.5" r="3.2" fill="url(#gB)"/><circle cx="20" cy="20" r="3.2" fill="url(#gW)"/><circle cx="26.5" cy="25.5" r="3.2" fill="url(#gB)"/>`,
+  friends: `<circle cx="11" cy="12" r="6.4" fill="url(#ciBear)"/><circle cx="29" cy="12" r="6.4" fill="url(#ciBear)"/>
+    <ellipse cx="20" cy="21.5" rx="14" ry="13" fill="url(#ciBear)"/>
+    <ellipse cx="20" cy="26" rx="6.6" ry="5" fill="#FFF7EC"/><ellipse cx="20" cy="23.6" rx="2.1" ry="1.5" fill="${INK}"/>
+    <circle cx="15" cy="19.5" r="1.8" fill="${INK}"/><circle cx="25" cy="19.5" r="1.8" fill="${INK}"/>`,
+  mail: `<rect x="4" y="9" width="32" height="23" rx="8" fill="url(#ciMail)"/>
+    <path d="M7 12.5 L20 21.5 L33 12.5" fill="none" stroke="#DCCDB6" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M20 28.5 c-3.6 -2.7 -5.8 -4.2 -5.8 -6.1 a2.8 2.8 0 0 1 5.8 -1.1 a2.8 2.8 0 0 1 5.8 1.1 c0 1.9 -2.2 3.4 -5.8 6.1 z" fill="#FF9DB0"/>`,
+  sprout: `<path d="M20 31 V19" stroke="#7AA856" stroke-width="3" stroke-linecap="round"/>
+    <path d="M20 21 C12 21 7.5 16 7.5 10.5 C14 9.5 19 13 20 21 Z" fill="url(#ciLeaf)"/>
+    <path d="M20 21 C28 21 32.5 16 32.5 10.5 C26 9.5 21 13 20 21 Z" fill="url(#ciLeaf)"/>`,
+};
+const clay = (name) => `<svg class="clayic" viewBox="0 0 40 40" aria-hidden="true">${CLAYICONS[name] || ''}</svg>`;
+
+const shadow = (x, y, r) => `<ellipse cx="${x}" cy="${y + r * 0.72}" rx="${r * 0.92}" ry="${r * 0.34}" fill="#7A6852" opacity=".26" filter="url(#b2)"/>`;
+const bead = (x, y, r, black) =>
+  `${shadow(x, y, r)}<circle cx="${x}" cy="${y}" r="${r}" fill="url(#${black ? 'gB' : 'gW'})" ${black ? '' : `stroke="#E0D4C0" stroke-width="${Math.max(0.8, r * 0.07)}"`}/>
+   <circle cx="${x - r * 0.3}" cy="${y - r * 0.36}" r="${r * 0.24}" fill="#fff" opacity="${black ? 0.5 : 0.9}"/>`;
+const token = (x, y, r, grad) =>
+  `${shadow(x, y, r)}<circle cx="${x}" cy="${y}" r="${r}" fill="url(#${grad})"/>
+   <circle cx="${x - r * 0.3}" cy="${y - r * 0.36}" r="${r * 0.22}" fill="#fff" opacity=".8"/>`;
+
+function boardGomoku() {
+  const a = 30, b = 292, step = (b - a) / 14;
+  let grid = '';
+  for (let i = 0; i < 15; i++) {
+    const p = a + i * step;
+    grid += `<line x1="${p}" y1="${a}" x2="${p}" y2="${b}"/><line x1="${a}" y1="${p}" x2="${b}" y2="${p}"/>`;
+  }
+  const stars = [[3, 3], [11, 3], [3, 11], [11, 11], [7, 7]]
+    .map(([c, r]) => `<circle cx="${a + c * step}" cy="${a + r * step}" r="3" fill="#CDB48E"/>`).join('');
+  const black = [[7, 6], [8, 7], [6, 8], [9, 5], [7, 8]], white = [[8, 6], [7, 7], [9, 7], [6, 9], [8, 9]];
+  const r = step * 0.46;
+  let stones = white.map(([c, rw]) => bead(a + c * step, a + rw * step, r, false)).join('');
+  stones += black.map(([c, rw]) => bead(a + c * step, a + rw * step, r, true)).join('');
+  const [lc, lr] = [9, 5];
+  const last = `<circle cx="${a + lc * step}" cy="${a + lr * step}" r="${r * 0.64}" fill="none" stroke="#FF9DB0" stroke-width="2.6"/>`;
+  const [cc, cr] = [10, 6];
+  const cand = `<circle cx="${a + cc * step}" cy="${a + cr * step}" r="${r * 0.86}" fill="#fff" opacity=".7"/>
+    <circle cx="${a + cc * step}" cy="${a + cr * step}" r="${r * 0.86}" fill="none" stroke="#6E9A4C" stroke-width="2.2" stroke-dasharray="4 4"/>`;
+  let labels = '';
+  for (let i = 0; i < 15; i++) {
+    labels += `<text x="${a + i * step}" y="19" text-anchor="middle">${String.fromCharCode(65 + i)}</text>`;
+    labels += `<text x="16" y="${a + i * step + 3.5}" text-anchor="middle">${i + 1}</text>`;
+  }
+  return `<svg viewBox="0 0 320 320" role="img" aria-label="五子棋棋盘">
+    <rect width="320" height="320" rx="26" fill="url(#gBoard)"/>
+    <rect x="6" y="6" width="308" height="308" rx="22" fill="none" stroke="#fff" stroke-width="2" opacity=".7"/>
+    <g stroke="#DCC8A8" stroke-width="1.2">${grid}</g>${stars}
+    <g font-size="9.5" font-weight="700" fill="#A8A096" font-family="system-ui,sans-serif">${labels}</g>
+    ${stones}${last}${cand}</svg>`;
+}
+
+function mini(kind) {
+  const S = 56;
+  const frame = (fill) => `<rect width="${S}" height="${S}" rx="16" fill="${fill}"/>`;
+  if (kind === 'reversi-mini') {
+    let g = '', s = '';
+    const a = 8, step = 5;
+    for (let i = 0; i <= 8; i++) g += `<line x1="${a + i * step}" y1="${a}" x2="${a + i * step}" y2="${a + 8 * step}"/><line x1="${a}" y1="${a + i * step}" x2="${a + 8 * step}" y2="${a + i * step}"/>`;
+    [[3, 3, 1], [4, 4, 1], [3, 4, 0], [4, 3, 0]].forEach(([c, r, b]) => s += bead(a + c * step + step / 2 - 2.5, a + r * step + step / 2 - 2.5, 2.1, !!b));
+    return `<svg viewBox="0 0 ${S} ${S}">${frame('url(#gSage)')}<g stroke="#9DBA84" stroke-width=".7">${g}</g>${s}</svg>`;
+  }
+  if (kind === 'c4-mini') {
+    let holes = '', tk = '';
+    for (let c = 0; c < 7; c++) for (let r = 0; r < 6; r++) holes += `<circle cx="${8 + c * 6.7}" cy="${8 + r * 6.7}" r="2.6" fill="#fff" opacity=".7"/>`;
+    [[3, 5, 'gS'], [3, 4, 'gS'], [2, 5, 'gY'], [4, 5, 'gY']].forEach(([c, r, g2]) => tk += token(8 + c * 6.7, 8 + r * 6.7, 2.7, g2));
+    return `<svg viewBox="0 0 ${S} ${S}">${frame('url(#gSky)')}${holes}${tk}</svg>`;
+  }
+  if (kind === 'ttt-mini') {
+    const a = 14, step = 14;
+    const g = `<line x1="${a}" y1="${a + step}" x2="${a + 2 * step}" y2="${a + step}"/><line x1="${a}" y1="${a + 2 * step}" x2="${a + 2 * step}" y2="${a + 2 * step}"/>
+      <line x1="${a + step}" y1="${a}" x2="${a + step}" y2="${a + 2 * step}"/><line x1="${a + 2 * step}" y1="${a}" x2="${a + 2 * step}" y2="${a + 2 * step}"/>`;
+    const x = (c, r) => `<g stroke="#6E9A4C" stroke-width="3.6" stroke-linecap="round"><line x1="${a + c * step + 3}" y1="${a + r * step + 3}" x2="${a + c * step + 11}" y2="${a + r * step + 11}"/><line x1="${a + c * step + 11}" y1="${a + r * step + 3}" x2="${a + c * step + 3}" y2="${a + r * step + 11}"/></g>`;
+    const o = (c, r) => `<circle cx="${a + c * step + 7}" cy="${a + r * step + 7}" r="4.6" fill="none" stroke="#FF9DB0" stroke-width="3.6"/>`;
+    return `<svg viewBox="0 0 ${S} ${S}">${frame('url(#gBoard)')}<g stroke="#DCC8A8" stroke-width="1.4" stroke-linecap="round">${g}</g>${x(0, 0)}${x(1, 1)}${o(2, 0)}${o(0, 2)}</svg>`;
+  }
+  if (kind === 'xiangqi-mini') {
+    const a = 8, step = 6.6;
+    let g = '';
+    for (let i = 0; i <= 6; i++) g += `<line x1="${a + i * step}" y1="${a}" x2="${a + i * step}" y2="${a + 6 * step}"/><line x1="${a}" y1="${a + i * step}" x2="${a + 6 * step}" y2="${a + i * step}"/>`;
+    const piece = (c, r, t, col) => `<circle cx="${a + c * step}" cy="${a + r * step + 0.8}" r="5.4" fill="#E0D4C0"/><circle cx="${a + c * step}" cy="${a + r * step}" r="5.4" fill="#FFFDF6"/><text x="${a + c * step}" y="${a + r * step + 2.4}" text-anchor="middle" font-size="7" font-weight="800" fill="${col}" font-family="system-ui,sans-serif">${t}</text>`;
+    return `<svg viewBox="0 0 ${S} ${S}">${frame('url(#gBoard)')}<g stroke="#DCC8A8" stroke-width=".7">${g}</g>${piece(1, 1, '车', '#C23B5E')}${piece(4, 4, '马', '#4A433B')}</svg>`;
+  }
+  return '';
+}
+
+function miniGomoku() {
+  const S = 120, a = 16, step = 12.5;
+  let g = '';
+  for (let i = 0; i < 8; i++) g += `<line x1="${a + i * step}" y1="${a}" x2="${a + i * step}" y2="${a + 7 * step}"/><line x1="${a}" y1="${a + i * step}" x2="${a + 7 * step}" y2="${a + i * step}"/>`;
+  const st = [[3, 3, 1], [4, 4, 1], [2, 4, 1], [5, 2, 1], [3, 4, 0], [4, 3, 0], [5, 4, 0]].map(([c, r, b]) => bead(a + c * step, a + r * step, 5.4, !!b)).join('');
+  return `<svg viewBox="0 0 ${S} ${S}"><rect width="${S}" height="${S}" rx="24" fill="url(#gBoard)"/><g stroke="#DCC8A8" stroke-width="1.4">${g}</g>${st}</svg>`;
+}
+
+function pitch() {
+  const W = 320, H = 360;
+  const x0 = 30, y0 = 44, cw = 52, ch = 39;
+  let stripes = '';
+  for (let r = 0; r < 7; r++) if (r % 2 === 0) stripes += `<rect x="${x0}" y="${y0 + r * ch}" width="${cw * 5}" height="${ch}" fill="#fff" opacity=".22"/>`;
+  let grid = '';
+  for (let i = 1; i < 5; i++) grid += `<line x1="${x0 + i * cw}" y1="${y0}" x2="${x0 + i * cw}" y2="${y0 + 7 * ch}"/>`;
+  for (let i = 1; i < 7; i++) grid += `<line x1="${x0}" y1="${y0 + i * ch}" x2="${x0 + 5 * cw}" y2="${y0 + i * ch}"/>`;
+  const cx = x0 + 2.5 * cw, mid = y0 + 3.5 * ch;
+  const goal = (y) => `<rect x="${cx - 52}" y="${y}" width="104" height="26" rx="12" fill="#fff" opacity=".9"/>`;
+  const me = [x0 + 2.5 * cw, y0 + 4.5 * ch], peer = [x0 + 1.5 * cw, y0 + 2.5 * ch], ball = [x0 + 2.5 * cw, y0 + 3.5 * ch];
+  const zone = `<rect x="${x0}" y="${y0}" width="${cw * 5}" height="${ch * 2}" rx="12" fill="#FFD66B" opacity=".22"/>
+    <rect x="${x0}" y="${y0}" width="${cw * 5}" height="${ch * 2}" rx="12" fill="none" stroke="#EDB23F" stroke-width="2" stroke-dasharray="6 5"/>`;
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="球场">
+    <rect width="${W}" height="${H}" rx="26" fill="url(#gGrass)"/>${stripes}
+    <g stroke="#6E9A4C" stroke-width="1" opacity=".22">${grid}</g>
+    <rect x="${x0}" y="${y0}" width="${cw * 5}" height="${7 * ch}" rx="14" fill="none" stroke="#fff" stroke-width="3"/>
+    <line x1="${x0}" y1="${mid}" x2="${x0 + 5 * cw}" y2="${mid}" stroke="#fff" stroke-width="3"/>
+    <circle cx="${cx}" cy="${mid}" r="26" fill="none" stroke="#fff" stroke-width="3"/>
+    ${zone}${goal(y0 - 30)}${goal(y0 + 7 * ch + 4)}
+    <line x1="${ball[0]}" y1="${ball[1] - 8}" x2="${cx}" y2="${y0 - 6}" stroke="#EDB23F" stroke-width="3" stroke-dasharray="5 6" stroke-linecap="round"/>
+    ${place('bear', 'calm', peer[0] - 22, peer[1] - 26, 44)}${place('cat', 'calm', me[0] - 22, me[1] - 26, 44)}
+    ${shadow(ball[0], ball[1], 11)}<circle cx="${ball[0]}" cy="${ball[1]}" r="11" fill="url(#gW)"/>
+    <circle cx="${ball[0] - 3.6}" cy="${ball[1] - 2}" r="1.6" fill="${INK}"/><circle cx="${ball[0] + 3.6}" cy="${ball[1] - 2}" r="1.6" fill="${INK}"/>
+    <path d="M${ball[0] - 3.6} ${ball[1] + 2.4} q3.6 3.4 7.2 0" fill="none" stroke="${INK}" stroke-width="1.8" stroke-linecap="round"/>
+  </svg>`;
+}
+
+document.querySelectorAll('[data-critter]').forEach((el) => {
+  const size = Number(el.dataset.size || 40);
+  el.innerHTML = critter(el.dataset.critter, el.dataset.mood || 'calm');
+  el.style.width = size + 'px';
+  el.style.height = size + 'px';
+  if (!el.classList.contains('critter')) el.classList.add('critter');
+});
+document.querySelectorAll('[data-ic]').forEach((el) => { el.innerHTML = ic(el.dataset.ic); });
+document.querySelectorAll('[data-clay]').forEach((el) => { el.innerHTML = clay(el.dataset.clay); });
+document.querySelectorAll('[data-art="scene"]').forEach((el) => {
+  el.innerHTML = `<svg viewBox="0 0 158 124" aria-hidden="true">
+    <ellipse cx="80" cy="103" rx="68" ry="21" fill="url(#gHill)"/>
+    <ellipse cx="80" cy="107" rx="54" ry="14" fill="#fff" opacity=".16"/>
+    <g transform="translate(8 68) scale(.78)">${CLAYICONS.sprout}</g>
+    ${place('cat', 'happy', 50, 22, 80)}
+    <path d="M36 40 c-4.5 -4 -7.5 -5.8 -7.5 -9.2 a3.9 3.9 0 0 1 7.5 -1.6 a3.9 3.9 0 0 1 7.5 1.6 c0 3.4 -3 5.2 -7.5 9.2 z" fill="#FFB3C1"/>
+  </svg>`;
+});
+document.querySelectorAll('[data-board]').forEach((el) => {
+  const k = el.dataset.board;
+  el.innerHTML = k === 'gomoku' ? boardGomoku() : k === 'gomoku-mini' ? miniGomoku() : k === 'football' ? pitch() : mini(k);
+});
+
+const gallery = document.getElementById('critters');
+gallery.innerHTML = Object.keys(CLAY).map((k) =>
+  `<div class="critter-card"><span class="critter" style="width:84px;height:84px">${critter(k, 'calm')}</span><b>${CLAY[k].name}</b><span>${CLAY[k].role}</span></div>`).join('');
+
+document.getElementById('hill').innerHTML = `<svg viewBox="0 0 640 270" role="img" aria-label="草坡上的猫和熊">
+  <ellipse cx="320" cy="310" rx="390" ry="150" fill="url(#gHill)"/>
+  <ellipse cx="320" cy="318" rx="320" ry="118" fill="#fff" opacity=".14"/>
+  <g transform="translate(74 148) scale(1.5)">${CLAYICONS.sprout}</g>
+  <g transform="translate(520 176) scale(1.3)">${CLAYICONS.sprout}</g>
+  ${place('cat', 'happy', 176, 70, 152)}
+  ${place('bear', 'calm', 346, 90, 132)}
+  <path d="M306 44 c-9 -8 -15 -11.5 -15 -18 a7.6 7.6 0 0 1 15 -3 a7.6 7.6 0 0 1 15 3 c0 6.5 -6 10 -15 18 z" fill="#FFB3C1"/>
+  <path d="M492 84 c-6 -5 -10 -7.5 -10 -12 a5 5 0 0 1 10 -2 a5 5 0 0 1 10 2 c0 4.5 -4 7 -10 12 z" fill="#FFD66B"/>
+</svg>`;
+
+let seed = 7;
+const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
+const dots = ['#FF9DB0', '#FFD66B', '#A8D083', '#A9D6F2', '#FFB08A', '#8CB765'];
+const confetti = document.getElementById('confetti');
+confetti.innerHTML = Array.from({ length: 22 }, (_, i) => {
+  let left = 4 + rnd() * 92, top = 3 + rnd() * 44;
+  if (left > 30 && left < 70 && top < 44) left = left < 50 ? 6 + rnd() * 22 : 72 + rnd() * 22;
+  const s = 5 + Math.round(rnd() * 5);
+  return `<i style="left:${left.toFixed(1)}%;top:${top.toFixed(1)}%;width:${s}px;height:${s}px;background:${dots[i % dots.length]};opacity:.8"></i>`;
+}).join('');
+
+document.title = 'H=' + document.documentElement.scrollHeight;
+</script>
+</body>
+</html>

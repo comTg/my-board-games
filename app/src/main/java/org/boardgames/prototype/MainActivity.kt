@@ -58,8 +58,8 @@ class MainActivity : ComponentActivity() {
         diagnostics = savedInstanceState?.getBoolean("diagnostics") == true
         val clear = android.graphics.Color.TRANSPARENT
         enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.auto(clear, clear),
-            navigationBarStyle = SystemBarStyle.auto(clear, clear),
+            statusBarStyle = SystemBarStyle.light(clear, clear),
+            navigationBarStyle = SystemBarStyle.light(clear, clear),
         )
         setContent {
             val state by player.state.collectAsState()

@@ -3,7 +3,6 @@ package org.boardgames.prototype
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -16,8 +15,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -44,14 +45,14 @@ import kotlin.math.roundToInt
 
 private const val Cells = QuoridorRules.SIZE
 private const val Anchors = QuoridorRules.WALL_GRID
-private val TableGreen = Color(0xFF224638)
-private val TableClay = Color(0xFF904830)
-private val TableWhite = Color(0xFFFFFEFA)
-private val TableGroove = Color(0xFFE0E7D9)
-private val WallInk = Color(0xFF35473B)
-private val RecentGold = Color(0xFFA96F25)
-private val PreviewGreen = Color(0xFF367453)
-private val PreviewRed = Color(0xFFA4432C)
+private val TableGreen = Color(0xFF5B9A45)
+private val TableClay = Color(0xFFE98A6B)
+private val TableWhite = Color(0xFFFFFFFF)
+private val TableGroove = Color(0xFFEFE9DB)
+private val WallInk = Color(0xFFB07A48)
+private val RecentGold = Color(0xFFE8A33D)
+private val PreviewGreen = Color(0xFF4E7A34)
+private val PreviewRed = Color(0xFFC23B5E)
 
 private fun coord(cell: Int) = "${'A' + cell % Cells}${cell / Cells + 1}"
 
@@ -153,8 +154,8 @@ internal fun QuoridorMatchPage(
         else -> "好友联机"
     }
     val peer = if (difficulty == null) "对手" else "AI"
-    val resultShape = RoundedCornerShape(16.dp)
-    Column(Modifier.fillMaxWidth().then(if (result != null) Modifier.background(Q.leaf, resultShape).padding(10.dp) else Modifier)
+    val resultShape = RoundedCornerShape(24.dp)
+    Column(Modifier.fillMaxWidth().then(if (result != null) Modifier.qClay(resultShape, SolidColor(Q.leaf), 6.dp).padding(12.dp) else Modifier)
         .semantics { liveRegion = LiveRegionMode.Polite }, verticalArrangement = Arrangement.spacedBy(5.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(title, Modifier.weight(1f).semantics { heading() }, color = Q.ink, style = QType.title)
@@ -194,8 +195,8 @@ internal fun QuoridorMatchPage(
             !hasWalls -> "墙已用完，点亮格预览移动。"
             else -> "点亮格预览移动，或切到「放墙」。"
         }
-        Row(Modifier.fillMaxWidth().background(if (error == null) Q.leaf else Q.ochreSoft, RoundedCornerShape(11.dp))
-            .padding(horizontal = 9.dp, vertical = 7.dp).semantics { liveRegion = LiveRegionMode.Polite },
+        Row(Modifier.fillMaxWidth().qClay(RoundedCornerShape(18.dp), SolidColor(if (error == null) Q.leaf else Q.ochreSoft), 3.dp)
+            .padding(horizontal = 11.dp, vertical = 8.dp).semantics { liveRegion = LiveRegionMode.Polite },
             horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(if (error != null) "不能选" else if (action != null) "预览" else "提示", color = if (error == null) Q.green else Q.ochre,
                 fontWeight = FontWeight.Bold, fontSize = 11.sp)
@@ -272,14 +273,18 @@ private fun QuoridorChoice(label: String, chosen: Boolean, enabled: Boolean, mod
 
 @Composable
 private fun QuoridorSeat(name: String, side: Int, walls: Int, active: Boolean, modifier: Modifier) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(20.dp)
     val piece = BoardGame.QUORIDOR.sideName(side)
     val stock = "余墙 $walls"
-    Row(modifier.background(if (active) Q.leaf else Q.surface, shape)
-        .border(1.dp, if (active) Q.green.copy(alpha = .6f) else Q.line, shape)
-        .semantics { contentDescription = "$name · $piece · $stock" }.padding(horizontal = 7.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        Canvas(Modifier.size(16.dp)) { drawPawn(center, side, size.width * .47f) }
+    Row(modifier.qClay(shape, SolidColor(if (active) Q.leaf else Q.surface), if (active) 6.dp else 3.dp)
+        .semantics { contentDescription = "$name · $piece · $stock" }.padding(horizontal = 9.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Box(Modifier.size(30.dp)) {
+            QCritter(if (side == 1) QCritter.PIG else QCritter.BEAR, if (active) QMood.HAPPY else QMood.CALM, Modifier.matchParentSize())
+            Box(Modifier.align(Alignment.BottomEnd).size(16.dp).background(Q.surface, CircleShape), contentAlignment = Alignment.Center) {
+                Canvas(Modifier.size(12.dp)) { drawPawn(center, side, size.width * .47f) }
+            }
+        }
         Text("$name · $piece", Modifier.weight(1f), color = Q.ink, fontWeight = FontWeight.SemiBold, fontSize = 12.sp, lineHeight = 16.sp)
         Text(stock, color = Q.muted, fontSize = 11.sp, lineHeight = 15.sp)
     }
@@ -291,9 +296,9 @@ private fun QuoridorTable(
     build: Boolean, vertical: Boolean, activeDraft: Int?, error: String?, enabled: Boolean, side: Int,
     onTarget: (Int) -> Unit,
 ) {
-    val shape = RoundedCornerShape(17.dp)
-    Column(Modifier.fillMaxWidth().qShadow(3.dp, shape).background(Q.surface, shape).border(1.dp, Q.line, shape)
-        .padding(start = 5.dp, end = 7.dp, top = 5.dp, bottom = 5.dp)) {
+    val shape = RoundedCornerShape(24.dp)
+    Column(Modifier.fillMaxWidth().qClay(shape, SolidColor(Q.surface), 8.dp)
+        .padding(start = 5.dp, end = 7.dp, top = 7.dp, bottom = 7.dp)) {
         GoalLine("你的终点", side, Modifier.padding(start = 17.dp))
         Row(Modifier.padding(start = 17.dp)) {
             for (column in 0 until Cells) {
@@ -316,7 +321,7 @@ private fun QuoridorTable(
                 }
             }
             val latestTarget by rememberUpdatedState(onTarget)
-            Box(Modifier.matchParentSize().clip(RoundedCornerShape(9.dp)).semantics {
+            Box(Modifier.matchParentSize().clip(RoundedCornerShape(14.dp)).semantics {
                 val describedMoves = legalSteps.sorted().joinToString("、", transform = ::coord)
                 contentDescription = "步步为营棋盘，圆棋 ${coord(board.indexOf(1))}，方棋 ${coord(board.indexOf(2))}" +
                     if (build || describedMoves.isEmpty()) "" else "，可移动至 $describedMoves"
@@ -388,18 +393,29 @@ private fun DrawScope.drawPawn(at: Offset, side: Int, radius: Float, ghost: Bool
     val outline = if (ghost) tone else TableWhite
     val stroke = Stroke(radius * .15f, pathEffect = if (ghost) PathEffect.dashPathEffect(floatArrayOf(radius * .25f, radius * .25f)) else null)
     if (side == 1) {
-        drawCircle(fill, radius, at)
+        if (!ghost) {
+            drawCircle(Color(0xFF786446).copy(alpha = .2f), radius, at + Offset(0f, radius * .14f))
+            drawCircle(Brush.radialGradient(listOf(tone.lighten(), tone), at - Offset(radius * .25f, radius * .3f), radius * 1.35f), radius, at)
+        } else drawCircle(fill, radius, at)
         drawCircle(outline, radius, at, style = stroke)
         if (!ghost) drawCircle(outline, radius * .36f, at, style = Stroke(radius * .13f))
     } else {
         val r = radius * .92f
         val origin = at - Offset(r, r)
         val square = Size(r * 2, r * 2)
-        drawRoundRect(fill, origin, square, CornerRadius(r * .45f))
+        if (!ghost) {
+            drawRoundRect(Color(0xFF786446).copy(alpha = .2f), origin + Offset(0f, radius * .14f), square, CornerRadius(r * .45f))
+            drawRoundRect(Brush.radialGradient(listOf(tone.lighten(), tone), at - Offset(radius * .25f, radius * .3f), radius * 1.35f),
+                origin, square, CornerRadius(r * .45f))
+        } else drawRoundRect(fill, origin, square, CornerRadius(r * .45f))
         drawRoundRect(outline, origin, square, CornerRadius(r * .45f), style = stroke)
         if (!ghost) drawRoundRect(outline, at - Offset(r, r) * .36f, square * .36f, CornerRadius(r * .13f), style = Stroke(radius * .13f))
     }
 }
+
+private fun Color.lighten() = Color(
+    red = red + (1f - red) * .38f, green = green + (1f - green) * .38f, blue = blue + (1f - blue) * .38f, alpha = alpha,
+)
 
 private fun DrawScope.drawQuoridor(
     board: List<Int>, walls: List<Int>, flipped: Boolean = false, last: Int? = null, lastFrom: Int? = null,
@@ -430,25 +446,25 @@ private fun DrawScope.drawQuoridor(
     for (cell in board.indices) {
         val at = centerAt(cell, Cells)
         val tone = when (cell / Cells) {
-            0 -> Color(0xFFD9E7D4)
-            Cells - 1 -> Color(0xFFEFDFCB)
-            else -> if (cell % 2 == 0) Color(0xFFF8F9F3) else Color(0xFFEFF3EA)
+            0 -> Color(0xFFE3F0D2)
+            Cells - 1 -> Color(0xFFFFE7DA)
+            else -> if (cell % 2 == 0) Color(0xFFFFFDF7) else Color(0xFFF6F0E3)
         }
         tile(at, step * .475f, tone)
         if (cell == lastCell || cell == lastFrom) tile(at, step * .41f, RecentGold, Stroke(step * .055f))
         if (cell in legal) {
-            drawCircle(Color(0xFFDCEBD9), step * .36f, at)
+            drawCircle(Color(0xFFD9EAC8), step * .36f, at)
             if (abs(cell % Cells - own % Cells) + abs(cell / Cells - own / Cells) == 1) {
-                drawCircle(Color(0xFF446D53), step * .085f, at)
+                drawCircle(Color(0xFF4E7A34), step * .085f, at)
             } else rotate(45f, at) {
                 val r = step * .09f
-                drawRoundRect(Color(0xFF446D53), at - Offset(r, r), Size(r * 2, r * 2), CornerRadius(r * .28f), style = Stroke(step * .05f))
+                drawRoundRect(Color(0xFF4E7A34), at - Offset(r, r), Size(r * 2, r * 2), CornerRadius(r * .28f), style = Stroke(step * .05f))
             }
         }
     }
-    if (showAnchors) for (anchor in 0 until Anchors * Anchors) drawCircle(Color(0xFF687F6D), step * .05f, centerAt(anchor, Anchors))
+    if (showAnchors) for (anchor in 0 until Anchors * Anchors) drawCircle(Color(0xFFA9B89C), step * .05f, centerAt(anchor, Anchors))
     for (move in walls) {
-        if (move == last) wall(move, Color(0xFFD29B4B), .23f, .88f)
+        if (move == last) wall(move, Color(0xFFF0C06A), .23f, .88f)
         wall(move, WallInk, .16f, .89f)
     }
     board.forEachIndexed { cell, stone -> if (stone != 0) drawPawn(centerAt(cell, Cells), stone, step * .31f) }
@@ -467,8 +483,8 @@ private fun DrawScope.drawQuoridor(
 
 @Composable
 internal fun QuoridorMiniBoard(modifier: Modifier, elevation: Dp) {
-    val shape = RoundedCornerShape(10.dp)
-    Canvas(modifier.qShadow(elevation, shape).clip(shape)) {
+    val shape = RoundedCornerShape(14.dp)
+    Canvas(modifier.qClay(shape, SolidColor(TableGroove), elevation)) {
         drawQuoridor(DetailBoard, DetailWalls)
     }
 }
@@ -479,8 +495,8 @@ private val DetailWalls = listOf(QuoridorRules.wallMove(7 * Anchors, vertical = 
 
 @Composable
 internal fun QuoridorDetailHero(rules: () -> Unit) {
-    val shape = RoundedCornerShape(23.dp)
-    Column(Modifier.fillMaxWidth().qShadow(4.dp, shape).background(Q.surface, shape).border(1.dp, Q.line, shape).padding(14.dp),
+    val shape = RoundedCornerShape(28.dp)
+    Column(Modifier.fillMaxWidth().qClay(shape, SolidColor(Q.surface), 8.dp).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         QTag("棋桌 07 · 双人对局", dot = false)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -497,8 +513,8 @@ internal fun QuoridorDetailHero(rules: () -> Unit) {
 
 @Composable
 internal fun QuoridorDetailGuide() {
-    val shape = RoundedCornerShape(18.dp)
-    Column(Modifier.fillMaxWidth().background(Q.surface, shape).border(1.dp, Q.line, shape).padding(14.dp),
+    val shape = RoundedCornerShape(24.dp)
+    Column(Modifier.fillMaxWidth().qClay(shape, SolidColor(Q.surface), 6.dp).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text("最快的一步，不一定是向前", Modifier.semantics { heading() }, color = Q.ink, style = QType.headline)
         QMeta("你在 E3，对手在 A8。直接走到 E2，对手下一手就能到 A9；先在 A8 和 B8 下方横放一堵墙，就能让对手绕路。")
