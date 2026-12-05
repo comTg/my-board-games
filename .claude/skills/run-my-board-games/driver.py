@@ -20,7 +20,7 @@ ACTIVITY = APP + "/.MainActivity"
 APK = ROOT / "app/build/run-skill/outputs/apk/debug/app-debug.apk"
 IMAGE = "system-images;android-36;default;x86_64"
 CODE = re.compile(
-    r"MBG[12]\.[A-Za-z0-9_-]+|QJ-(?:[PG]1|G2\.(?:reversi|tic-tac-toe|connect-four|xiangqi|football))"
+    r"MBG[12]\.[A-Za-z0-9_-]+|QJ-(?:[PG]1|G2\.(?:reversi|tic-tac-toe|connect-four|xiangqi|instruction-football|quoridor))"
     r"\.[0-9a-f]{64}\.[0-9a-f]{32}"
 )
 BOARDS = {
@@ -69,7 +69,8 @@ def poll(label, probe, seconds=30):
 
 
 class Sdk:
-    def __init__(self):
+    def __init__(self, port_start=5554):
+        self.port_start = port_start
         env = os.environ.copy()
         default = Path(env.get("LOCALAPPDATA", str(Path.home()))) / "Android/Sdk"
         self.root = Path(env.get("ANDROID_HOME") or env.get("ANDROID_SDK_ROOT") or default)
@@ -102,7 +103,7 @@ class Sdk:
 
     def free_port(self):
         devices = self.command(self.adb, "devices").decode("utf-8", errors="replace")
-        for port in range(5554, 5681, 2):
+        for port in range(self.port_start, 5681, 2):
             if f"emulator-{port}\t" in devices:
                 continue
             try:
@@ -165,7 +166,11 @@ class Device:
         if offline:
             self.wait_offline()
         self.start()
-        self.wait_text("进入棋桌", 45)
+        try:
+            self.wait_text("进入棋桌", 90)
+        except DriverError:
+            self.screenshot(f"startup-{self.name}.png")
+            raise
 
     def wait_offline(self):
         def offline():
@@ -785,12 +790,172 @@ def games_new(a, b):
     print("通过：中国象棋从详情发起好友邀请，两端逐手同步，七手将死后胜负一致。", flush=True)
 
 
+def quoridor_board(device):
+    return poll(f"{device.name} 步步为营棋盘", lambda: next(
+        (n for n in device.nodes() if n.get("content-desc", "").startswith("步步为营棋盘")), None))
+
+
+def quoridor_tap(device, x, y, *, guest=False, wall=False):
+    board = quoridor_board(device)
+    x0, y0, x1, y1 = bounds(board)
+    x, y = x + (1 if wall else .5), y + (1 if wall else .5)
+    if guest:
+        x, y = 9 - x, 9 - y
+    device.adb("shell", "input", "tap", round(x0 + x * (x1 - x0) / 9), round(y0 + y * (y1 - y0) / 9))
+
+
+def quoridor_confirm(device, *, wall=False):
+    if device.click_scrolled("确认放墙" if wall else "确认移动"):
+        device.scroll_to_top()
+
+
+def quoridor_solo(a):
+    for difficulty in ("简单", "普通", "困难"):
+        a.click_scrolled("步步为营")
+        a.wait_text("步步为营棋桌")
+        a.click_scrolled("人机对战")
+        a.wait_text("步步为营 · 人机对战")
+        a.click(difficulty)
+        a.click("开始对局")
+        a.wait_text(f"人机 · {difficulty}")
+        a.wait_text("轮到你行动")
+        a.wait_text("第 0 手")
+        a.click_scrolled("放墙")
+        quoridor_tap(a, 0, 0, wall=True)
+        a.wait_text("第 0 手")
+        quoridor_confirm(a, wall=True)
+        a.wait_text("第 2 手", 60)
+        a.wait_text("轮到你行动")
+        a.wait_text("余墙 9")
+        first_target = min(quoridor_targets(a.nodes()), key=lambda c: (c[1], abs(c[0] - 4)))
+        quoridor_tap(a, *first_target)
+        quoridor_confirm(a)
+        a.wait_text("第 4 手", 60)
+        a.wait_text("轮到你行动")
+        a.screenshot(f"solo-quoridor-{difficulty}-match.png")
+        if difficulty == "简单":
+            quoridor_solo_finish(a)
+            a.screenshot("solo-quoridor-result.png")
+        else:
+            a.resign()
+            a.wait_text("AI 赢了")
+        a.click_scrolled("回游戏列表")
+        print(f"通过：步步为营 · {difficulty} 断网开局、放墙、走棋、AI 应手并结算。", flush=True)
+    a.wait_offline()
+
+
+def quoridor_solo_finish(a):
+    # Read the legal targets offered to a player. Favor progress toward the far
+    # baseline, but visit a blocked branch less often.
+    ready = {"轮到你行动", "你赢了", "AI 赢了", "这局和了"}
+    visits = {}
+
+    def board_state():
+        nodes = a.nodes()
+        status = {text(n) for n in nodes} & ready
+        return (nodes, status) if status else None
+
+    for _ in range(56):
+        nodes, status = poll("AI 应手后可行动或结算", board_state, 45)
+        if status & {"你赢了", "AI 赢了"}:
+            a.wait_text("先抵达对面底线。")
+            return
+        if "这局和了" in status:
+            raise DriverError("试打以和局结束，未走到目标线")
+        cell = min(quoridor_targets(nodes), key=lambda c: (c[1] * 3 + visits.get(c, 0) * 5, abs(c[0] - 4), c[0]))
+        visits[cell] = visits.get(cell, 0) + 1
+        quoridor_tap(a, *cell)
+        quoridor_confirm(a)
+    raise DriverError("离线试打在限定步数内未抵达底线")
+
+
+def quoridor_targets(nodes):
+    for node in nodes:
+        label = node.get("content-desc", "")
+        if label.startswith("步步为营棋盘") and "，可移动至 " in label:
+            coords = re.findall(r"([A-I])([1-9])", label.split("，可移动至 ", 1)[1])
+            if coords:
+                return [(ord(col) - ord("A"), int(row) - 1) for col, row in coords]
+    raise DriverError("读屏树中未找到步步为营可移动格")
+
+
+def quoridor_online(a, b):
+    pair(a, b)
+    for device in (a, b):
+        device.click("游戏")
+    a.click_scrolled("步步为营")
+    a.wait_text("步步为营棋桌")
+    a.click_scrolled("邀请好友")
+    b.wait_text("收到步步为营邀请")
+    b.click("接受邀请")
+    for device in (a, b):
+        device.wait_text("第 0 手")
+        quoridor_board(device)
+    a.wait_text("轮到你行动")
+    a.click_scrolled("放墙")
+    quoridor_tap(a, 0, 0, wall=True)
+    quoridor_confirm(a, wall=True)
+    b.wait_text("第 1 手")
+    b.wait_text("轮到你行动")
+    b.click_scrolled("放墙")
+    b.click("竖墙")
+    quoridor_tap(b, 0, 0, guest=True, wall=True)
+    poll("交叉墙被拒绝", lambda: any("交叉" in text(n) for n in b.nodes()))
+    b.wait_text("第 1 手")
+    b.screenshot("quoridor-invalid-wall.png")
+    quoridor_tap(b, 1, 0, guest=True, wall=True)
+    quoridor_confirm(b, wall=True)
+    for device in (a, b):
+        device.wait_text("第 2 手")
+        poll(f"{device.name} 显示双方各 9 堵墙", lambda: sum(text(n) == "余墙 9" for n in device.nodes()) == 2)
+    pid = b.adb("shell", "pidof", APP).strip()
+    b.adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    a.wait_text("正在重新连接", 35)
+    a.wait_text("第 2 手")
+    b.start()
+    if b.adb("shell", "pidof", APP).strip() != pid:
+        raise DriverError("系统结束了后台对手进程，无法验证前后台恢复")
+    a.wait_text("轮到你行动", 60)
+    b.wait_text("轮到对手行动", 60)
+    for device in (a, b):
+        device.wait_text("第 2 手")
+    for ply, i in enumerate((67, 13, 58, 22, 49, 31, 40, 49, 31, 58, 22, 67, 13, 76), 3):
+        guest = ply % 2 == 0
+        device = b if guest else a
+        device.wait_text("轮到你行动")
+        quoridor_tap(device, i % 9, i // 9, guest=guest)
+        quoridor_confirm(device)
+        (a if guest else b).wait_text(f"第 {ply} 手")
+    for device, outcome in ((a, "对手赢了"), (b, "你赢了")):
+        device.wait_text(outcome)
+        device.wait_text("先抵达对面底线。")
+        device.wait_text("第 16 手")
+        device.screenshot(f"quoridor-online-{device.name}-result.png")
+        device.click_scrolled("回游戏列表")
+    a.click_scrolled("步步为营")
+    a.click_scrolled("创建邀请码房间")
+    room = a.share_code("分享邀请码")
+    b.click_scrolled("输入游戏邀请码")
+    b.enter_code(room)
+    b.click("加入对局")
+    a.wait_text("轮到你行动")
+    b.wait_text("轮到对手行动")
+    b.resign()
+    a.wait_text("你赢了")
+    b.wait_text("对手赢了")
+    print("通过：步步为营好友邀请、横竖墙、非法交叉预览、前后台重连、16 手自然胜负同步及邀请码开局。", flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("smoke", "relay", "play", "games", "solo", "games-new", "solo-new"),
-                        help="界面冒烟 / 旧中继回归 / 五子棋联调 / 黑白棋与井字棋联调 / 旧三款离线 / 新两款联调 / 新两款离线")
+    parser.add_argument("mode", choices=("smoke", "relay", "play", "games", "solo", "games-new", "solo-new",
+                                         "solo-quoridor", "quoridor"),
+                        help="界面冒烟 / 旧中继回归 / 棋类联调或离线验收")
+    parser.add_argument("--port-start", type=int, default=5554, help="并行验收时从不同的偶数 ADB 控制台端口开始挑选")
     args = parser.parse_args()
-    offline = args.mode in ("solo", "solo-new")
+    if args.port_start not in range(5554, 5681, 2):
+        parser.error("--port-start 需要 5554–5680 之间的偶数")
+    offline = args.mode in ("solo", "solo-new", "solo-quoridor")
     address = os.environ.get("QIJIAN_TEST_RELAY", "")
     if not offline and args.mode != "smoke" and not re.fullmatch(
             r"https://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?/?", address):
@@ -798,7 +963,7 @@ def main():
     out = Path(tempfile.mkdtemp(prefix="my-board-games-run-"))
     print(f"结果目录：{out.as_posix()}", flush=True)
     try:
-        sdk = Sdk()
+        sdk = Sdk(args.port_start)
         sdk.build()
         with ExitStack() as stack:
             # Use the exact same staged build even if Gradle later cleans its outputs.
@@ -809,13 +974,14 @@ def main():
             if args.mode == "smoke":
                 smoke(a)
             elif offline:
-                {"solo": solo, "solo-new": solo_new}[args.mode](a)
+                {"solo": solo, "solo-new": solo_new, "solo-quoridor": quoridor_solo}[args.mode](a)
             else:
                 b = Device(sdk, "b", out)
                 b.launch(stack, apk)
                 for device in (a, b):
                     configure_relay(device, address)
-                {"relay": relay, "play": play, "games": games, "games-new": games_new}[args.mode](a, b)
+                {"relay": relay, "play": play, "games": games, "games-new": games_new,
+                 "quoridor": quoridor_online}[args.mode](a, b)
     except DriverError as error:
         print(f"联调失败：{error}", file=sys.stderr)
         return 1

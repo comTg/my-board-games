@@ -1,0 +1,493 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>步步为营 · 棋间试玩</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f6f7ef; --card: #fffefa; --ink: #21342b; --muted: #52695c;
+    --green: #224638; --green-ink: #fcfff9; --leaf: #e1ecdd; --line: #d9e2d5;
+    --clay: #904830; --clay-soft: #f4e7d9; --alert: #843725; --gold: #b78333;
+    --serif: 'Noto Serif CJK SC', 'Songti SC', 'SimSun', serif;
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; color: var(--ink); background: var(--paper); font: 15px/1.5 system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif; }
+  h1, h2, h3, p, figure { margin: 0; }
+  button, select { color: inherit; font: inherit; }
+  button { cursor: pointer; }
+  button:disabled { cursor: default; }
+  :focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+  .frame { max-width: 1000px; margin: auto; padding: 0 22px; }
+  .top { background: var(--card); border-bottom: 1px solid var(--line); }
+  .top .frame { min-height: 61px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+  .brand { display: flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 800; }
+  .brand svg { width: 29px; height: 29px; background: var(--green); color: var(--green-ink); border-radius: 9px; padding: 5px; }
+  .meta { color: var(--muted); font-size: 12px; font-weight: 650; }
+  .layout { display: grid; grid-template-columns: minmax(0, 540px) minmax(0, 1fr); align-items: start; gap: clamp(22px, 5vw, 54px); padding-top: 24px; padding-bottom: 34px; }
+  .game, .guide { min-width: 0; }
+  .intro { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 11px; }
+  h1 { font: 750 clamp(26px, 5vw, 42px)/1.15 var(--serif); letter-spacing: -.035em; }
+  .pill { font-size: 11px; font-weight: 750; color: var(--green); background: var(--leaf); border-radius: 99px; padding: 4px 9px; }
+  .tools { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; margin-bottom: 10px; }
+  .tools select, .sub, .pick, .adjust button, .ok, summary { min-height: 48px; border-radius: 13px; }
+  .tools select, .sub, .pick, .adjust button, .ok { border: 1px solid var(--line); background: var(--card); }
+  .tools select { padding: 0 7px 0 11px; width: 100%; font-size: 14px; font-weight: 650; }
+  .sub { padding: 0 12px; font-size: 13px; font-weight: 670; color: var(--green); }
+  .status { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-bottom: 8px; }
+  .turn { grid-column: 1/-1; display: flex; justify-content: space-between; align-items: baseline; gap: 6px; padding: 1px 1px 0; font-size: 16px; font-weight: 800; }
+  .turn small { color: var(--muted); font-size: 12px; font-weight: 650; white-space: nowrap; }
+  .seat { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 5px 8px; min-height: 38px; display: flex; align-items: center; gap: 7px; font-size: 13px; font-weight: 750; }
+  .seat.active { border-color: #72937b; background: #ecf2e7; }
+  .token { width: 15px; height: 15px; flex: none; background: var(--green); border-radius: 50%; box-shadow: inset 0 0 0 2px #fff4; }
+  .token.square { background: var(--clay); border-radius: 4px; }
+  .seat small { margin-left: auto; color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .table { padding: 6px 8px 5px; background: var(--card); border: 1px solid var(--line); border-radius: 17px; box-shadow: 0 8px 23px -17px #23473870; }
+  .goal { margin-left: 17px; display: flex; align-items: center; gap: 7px; min-height: 19px; font-size: 11px; color: var(--green); font-weight: 750; }
+  .goal::before, .goal::after { content: ''; flex: 1; height: 1px; background: currentColor; opacity: .25; }
+  .goal.clay { color: var(--clay); }
+  .geometry { margin: 2px 0; display: grid; grid-template-columns: 17px minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+  .files, .ranks { display: grid; color: var(--muted); font-size: 10px; font-variant-numeric: tabular-nums; text-align: center; }
+  .files { grid-column: 2; grid-template-columns: repeat(9, minmax(0, 1fr)); }
+  .ranks { grid-row: 2; grid-template-rows: repeat(9, minmax(0, 1fr)); align-items: center; }
+  .surface { position: relative; grid-column: 2; grid-row: 2; aspect-ratio: 1; background: #e0e7d9; border-radius: 10px; touch-action: manipulation; }
+  .surface svg, .targets { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .surface svg { pointer-events: none; }
+  .targets { display: grid; grid-template: repeat(9, minmax(0, 1fr)) / repeat(9, minmax(0, 1fr)); }
+  .anchors { inset: calc(100% / 18); width: auto; height: auto; grid-template: repeat(8, minmax(0, 1fr)) / repeat(8, minmax(0, 1fr)); }
+  .targets button { min-width: 0; min-height: 0; border: 0; background: transparent; padding: 0; border-radius: 7px; touch-action: manipulation; }
+  .targets button:focus-visible { outline-offset: -2px; z-index: 1; }
+  .hint { display: flex; align-items: center; gap: 7px; margin: 8px 0; min-height: 38px; padding: 5px 8px; background: #eaf0e5; border-radius: 11px; color: var(--green); font-size: 13px; }
+  .hint b { flex: none; font-size: 11px; white-space: nowrap; }
+  .hint.bad { color: var(--alert); background: #f7e9e1; }
+  .controls { display: flex; gap: 8px; }
+  .actions, .orient { flex: 1; min-width: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 5px; }
+  .pick { padding: 0 4px; font-weight: 750; font-size: 14px; text-align: center; }
+  .pick[aria-pressed="true"] { color: var(--green); border-color: #72937b; background: var(--leaf); }
+  .pick:disabled, .adjust button:disabled { opacity: .54; }
+  .orient { border-left: 1px solid var(--line); padding-left: 7px; }
+  .ok { margin-top: 8px; width: 100%; color: var(--green-ink); border-color: var(--green); background: var(--green); font-weight: 800; }
+  .ok:disabled { background: #e6ebe1; border-color: var(--line); color: var(--muted); }
+  .assist { border-bottom: 1px solid var(--line); }
+  summary { line-height: 48px; color: var(--green); font-size: 13px; font-weight: 700; cursor: pointer; }
+  .adjust { display: flex; flex-wrap: wrap; gap: 5px; padding-bottom: 9px; }
+  .adjust button { min-width: 48px; font-size: 17px; }
+  .guide { margin-top: 12px; padding: clamp(16px, 3vw, 23px); background: var(--card); border: 1px solid var(--line); border-radius: 18px; }
+  .guide h2 { font: 750 23px/1.25 var(--serif); margin-bottom: 9px; }
+  .guide p { color: var(--muted); font-size: 14px; }
+  .guide h3 { margin: 13px 0 4px; font-size: 14px; }
+  .guide .scope { border-top: 1px solid var(--line); margin-top: 14px; padding-top: 12px; font-size: 12px; }
+  #reset { margin-top: 10px; }
+  #last { overflow-wrap: anywhere; }
+  @media (max-width: 690px) {
+    .frame { padding-left: 12px; padding-right: 12px; }
+    .top .frame { min-height: 45px; }
+    .layout { grid-template-columns: minmax(0, 1fr); gap: 12px; padding-top: 12px; }
+    .game, .guide { max-width: 465px; width: 100%; margin-inline: auto; }
+    .guide { margin-top: 0; }
+  }
+  @media (max-width: 360px) {
+    .top .frame { min-height: 39px; }
+    .layout { padding-top: 8px; }
+    .intro, .tools, .status { margin-bottom: 6px; }
+    .status { row-gap: 4px; }
+    .table { padding-top: 4px; padding-bottom: 3px; }
+    .hint { margin-block: 6px; }
+    .ok { margin-top: 6px; }
+  }
+</style>
+</head>
+<body>
+<header class="top"><div class="frame">
+  <div class="brand"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11h16M12 11v9" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/><circle cx="8" cy="5.5" r="2.5" fill="currentColor"/></svg>棋间</div>
+  <span class="meta">棋桌试玩 · 07</span>
+</div></header>
+<main class="frame layout">
+  <section class="game" aria-labelledby="title">
+    <div class="intro"><h1 id="title">步步为营</h1><span class="pill">离线 · 同屏双人</span></div>
+    <div class="tools">
+      <select id="scene" aria-label="切换试打场景（重置棋局）">
+        <option value="open">从头对弈</option><option value="race">练习：先挡再跑</option>
+        <option value="jump">练习：直跳对手</option><option value="detour">练习：贴墙斜绕</option>
+        <option value="lock">练习：不能封死</option>
+      </select>
+      <button class="sub" id="rotate" type="button">换视角</button>
+    </div>
+    <div class="status">
+      <div class="turn" role="status"><span id="turn"></span><small id="count"></small></div>
+      <div class="seat" id="seat0"><i class="token" aria-hidden="true"></i>圆棋<small></small></div>
+      <div class="seat" id="seat1"><i class="token square" aria-hidden="true"></i>方棋<small></small></div>
+    </div>
+    <figure class="table" aria-label="九乘九步步为营棋盘">
+      <div class="goal" id="farGoal"></div>
+      <div class="geometry">
+        <div class="files" id="files" aria-hidden="true"></div><div class="ranks" id="ranks" aria-hidden="true"></div>
+        <div class="surface" id="surface">
+          <svg viewBox="0 0 360 360" aria-hidden="true" focusable="false"><g id="floors"></g><g id="marks"></g><g id="walls"></g><g id="pawns"></g><g id="ghost"></g></svg>
+          <div class="targets" id="cells" role="group" aria-label="移动目标，用方向键选格"></div>
+          <div class="targets anchors" id="anchors" role="group" aria-label="放墙锚点，用方向键选点" hidden></div>
+        </div>
+      </div>
+      <div class="goal clay" id="nearGoal"></div>
+    </figure>
+    <p class="hint" id="hint" role="status"><b id="hintTitle"></b><span id="hintText"></span></p>
+    <div class="controls" id="controls">
+      <div class="actions" role="group" aria-label="行动类型">
+        <button type="button" class="pick" id="move" aria-pressed="true">走棋</button>
+        <button type="button" class="pick" id="build" aria-pressed="false">放墙</button>
+      </div>
+      <div class="orient" id="orient" role="group" aria-label="墙的方向" hidden>
+        <button type="button" class="pick" id="horizontal" aria-pressed="true">横墙</button>
+        <button type="button" class="pick" id="vertical" aria-pressed="false">竖墙</button>
+      </div>
+    </div>
+    <button type="button" class="ok" id="submit" disabled>确认移动</button>
+    <details class="assist" id="assist"><summary>方向选点</summary>
+      <div class="adjust" role="group" aria-label="按屏幕方向移动选择点">
+        <button type="button" data-arrow="0" aria-label="向上选点">↑</button><button type="button" data-arrow="3" aria-label="向左选点">←</button>
+        <button type="button" data-arrow="1" aria-label="向右选点">→</button><button type="button" data-arrow="2" aria-label="向下选点">↓</button>
+      </div>
+    </details>
+  </section>
+  <aside class="guide" aria-labelledby="guideTitle">
+    <h2 id="guideTitle">先到对面就赢</h2>
+    <p>每人 10 堵墙。轮到你，走棋或放墙，二选一。亮点是能走的格子；放墙先选横竖，再点四格交汇处，确认前不会落墙。</p>
+    <h3>跳与绕</h3><p>正贴着对手且中间没墙，就能直跳。如果对手身后是墙或棋盘边缘，才可以斜绕到侧面。</p>
+    <h3>墙不能封死路</h3><p>一堵墙挡两格宽，不能交叉、重叠，不能让任何一方无路到终点。</p>
+    <h3>最近一手</h3><p id="last"></p>
+    <p class="scope">网页原型：同一设备轮流操作，不连接好友，也不含 AI。切换场景或刷新会重置棋局。</p>
+    <button type="button" class="sub" id="reset">重开当前场景</button>
+  </aside>
+</main>
+<script id="rules">
+'use strict';
+const Quoridor = (() => {
+  const N = 9, A = 8, LIMIT = 256, DR = [-1, 0, 1, 0], DC = [0, 1, 0, -1];
+  const name = cell => `${'ABCDEFGHI'[cell % N]}${Math.floor(cell / N) + 1}`;
+  const neighbor = (cell, d) => {
+    const row = Math.floor(cell / N) + DR[d], col = cell % N + DC[d];
+    return row >= 0 && row < N && col >= 0 && col < N ? row * N + col : -1;
+  };
+  function edgesFor(walls) {
+    const edges = new Uint8Array(N * N);
+    function block(cell, dir) {
+      edges[cell] |= 1 << dir;
+      edges[neighbor(cell, dir)] |= 1 << ((dir + 2) % 4);
+    }
+    for (const { at, axis } of walls) {
+      const cell = Math.floor(at / A) * N + at % A;
+      if (axis === 'h') { block(cell, 2); block(cell + 1, 2); }
+      else { block(cell, 1); block(cell + N, 1); }
+    }
+    return edges;
+  }
+  const openStep = (edges, from, d) => edges[from] & (1 << d) ? -1 : neighbor(from, d);
+  const atGoal = (cell, side) => Math.floor(cell / N) === (side === 0 ? 0 : N - 1);
+  function hasPath(edges, from, side) {
+    const seen = new Uint8Array(N * N), queue = [from];
+    seen[from] = 1;
+    for (let i = 0; i < queue.length; i++) {
+      const cell = queue[i];
+      if (atGoal(cell, side)) return true;
+      for (let d = 0; d < 4; d++) {
+        const next = openStep(edges, cell, d);
+        if (next < 0 || seen[next]) continue;
+        seen[next] = 1;
+        queue.push(next);
+      }
+    }
+    return false;
+  }
+  function moves(state) {
+    const targets = new Map();
+    if (state.result) return targets;
+    const self = state.players[state.turn], foe = state.players[1 - state.turn];
+    for (let d = 0; d < 4; d++) {
+      const next = openStep(state.edges, self, d);
+      if (next < 0) continue;
+      if (next !== foe) { targets.set(next, 'step'); continue; }
+      const jump = openStep(state.edges, foe, d);
+      if (jump >= 0) { targets.set(jump, 'jump'); continue; }
+      for (const lateral of [(d + 1) % 4, (d + 3) % 4]) {
+        const around = openStep(state.edges, foe, lateral);
+        if (around >= 0) targets.set(around, 'detour');
+      }
+    }
+    return targets;
+  }
+  function wallCheck(state, wall) {
+    const { at, axis } = wall;
+    if (state.result) return { error: '本局已经结束' };
+    if (state.stock[state.turn] === 0) return { error: '这方的墙已经用完了' };
+    if (!Number.isInteger(at) || at < 0 || at >= A * A || (axis !== 'h' && axis !== 'v')) return { error: '墙只能放在棋盘内的交点上' };
+    for (const old of state.walls) {
+      if (at === old.at) return { error: axis === old.axis ? '和已有墙重叠' : '和已有墙十字交叉' };
+      if (axis !== old.axis) continue;
+      const x = at % A, y = Math.floor(at / A), ox = old.at % A, oy = Math.floor(old.at / A);
+      if ((axis === 'h' && y === oy && Math.abs(x - ox) === 1) ||
+          (axis === 'v' && x === ox && Math.abs(y - oy) === 1)) return { error: '和已有墙重叠' };
+    }
+    const edges = edgesFor([...state.walls, wall]);
+    if (!hasPath(edges, state.players[state.turn], state.turn)) return { error: '会封死自己到终点的路线' };
+    if (!hasPath(edges, state.players[1 - state.turn], 1 - state.turn)) return { error: '会封死对手到终点的路线' };
+    return { edges };
+  }
+  const key = state => `${state.players}|${state.stock}|${state.turn}|${state.walls.map(w => w.at + (w.axis === 'v' ? A * A : 0)).sort((a, b) => a - b)}`;
+  function start(players = [76, 4], walls = [], stock = [10, 10]) {
+    const state = { players: [...players], walls: [...walls], stock: [...stock], edges: edgesFor(walls), turn: 0, ply: 0, seen: new Map(), result: null, last: null };
+    state.seen.set(key(state), 1);
+    return state;
+  }
+  function play(state, action) {
+    if (state.result || !action) return null;
+    const side = state.turn, other = 1 - side;
+    const next = { ...state, turn: other, ply: state.ply + 1, seen: new Map(state.seen) };
+    if (action.kind === 'move') {
+      const style = moves(state).get(action.to);
+      if (!style) return null;
+      next.players = [...state.players];
+      next.players[side] = action.to;
+      next.last = { ...action, from: state.players[side], side, style };
+      if (atGoal(action.to, side)) next.result = { winner: side, reason: '先抵达底线' };
+    } else if (action.kind === 'wall') {
+      const check = wallCheck(state, action);
+      if (check.error) return null;
+      next.walls = [...state.walls, { at: action.at, axis: action.axis }];
+      next.edges = check.edges;
+      next.stock = [...state.stock];
+      next.stock[side]--;
+      next.last = { ...action, side };
+    } else return null;
+    const entry = key(next), times = (state.seen.get(entry) || 0) + 1;
+    next.seen.set(entry, times);
+    if (!next.result && times === 3) next.result = { winner: null, reason: '局面三次重复' };
+    if (!next.result && next.ply === LIMIT) next.result = { winner: null, reason: '达到 256 手上限' };
+    return next;
+  }
+  return { N, A, name, atGoal, moves, wallCheck, start, play };
+})();
+</script>
+<script>
+'use strict';
+const { N, A, name, atGoal, moves, wallCheck, start, play } = Quoridor;
+const $ = id => document.getElementById(id);
+const SIDE = ['圆棋', '方棋'];
+const DIRECTION = ['向上', '向右', '向下', '向左'];
+const MOVE = { step: '移动', jump: '直跳', detour: '斜绕' };
+const h = at => ({ at, axis: 'h' });
+const SCENES = {
+  open: { start: () => start(), note: '点一个亮格走棋，或切到「放墙」。' },
+  race: { start: () => start([22, 63]), note: '方棋差一步到线。试试在 A8 与 B8 下方横放一堵墙。' },
+  jump: { start: () => start([40, 31]), note: '试点 E3：对手身后没墙，可以直跳。' },
+  detour: { start: () => start([40, 31], [h(20)], [10, 9]), note: 'E3 被挡住了。试试绕到对手旁边的 D4 或 F4。' },
+  lock: { start: () => start([76, 4], [h(24), h(26), h(28), h(30), h(23), h(39)], [7, 7]),
+    note: '在 H4 和 I5 之间的交点试放竖墙。', wall: true },
+};
+let state, mode, axis, draft, cursor, flipped;
+const indexAt = (viewIndex, width) => flipped ? width * width - 1 - viewIndex : viewIndex;
+function anchorName(at) {
+  const corner = Math.floor(at / A) * N + at % A;
+  return `${name(corner)}–${name(corner + N + 1)} 交点`;
+}
+const wallName = kind => kind === 'h' ? '横墙' : '竖墙';
+const cellOrAnchor = () => mode === 'move' ? N : A;
+const xOf = (i, width) => (i % width + (width === N ? .5 : 1)) * 40;
+const yOf = (i, width) => (Math.floor(i / width) + (width === N ? .5 : 1)) * 40;
+function setText(id, text) { if ($(id).textContent !== text) $(id).textContent = text; }
+function pressed(id, val) { $(id).setAttribute('aria-pressed', val); }
+function group(id, size) {
+  const set = Array.from({ length: size * size }, (_, i) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.addEventListener('click', () => choose(i));
+    btn.addEventListener('keydown', e => {
+      const d = ['ArrowUp', 'ArrowRight', 'ArrowDown', 'ArrowLeft'].indexOf(e.key);
+      if (d < 0) return;
+      e.preventDefault();
+      shift(d, true);
+    });
+    $(id).append(btn);
+    return btn;
+  });
+  return set;
+}
+const cellButtons = group('cells', N), anchorButtons = group('anchors', A);
+function resetInput(newMode = 'move', newAxis = 'h') {
+  mode = newMode; axis = newAxis; draft = null;
+  cursor = indexAt(state.players[state.turn], N);
+  if (mode === 'wall') {
+    const r = Math.min(A - 1, Math.floor(cursor / N)), c = Math.min(A - 1, cursor % N);
+    cursor = r * A + c;
+  }
+}
+function loadScene() {
+  const scene = SCENES[$('scene').value];
+  state = scene.start();
+  flipped = false;
+  resetInput(scene.wall ? 'wall' : 'move', scene.wall ? 'v' : 'h');
+  render();
+}
+function choose(index) {
+  if (state.result) return;
+  cursor = index;
+  const wanted = indexAt(index, cellOrAnchor());
+  draft = mode === 'move' ? { kind: 'move', to: wanted } : { kind: 'wall', at: wanted, axis };
+  render();
+}
+function shift(d, focus) {
+  if (state.result) return;
+  const w = cellOrAnchor();
+  const row = Math.max(0, Math.min(w - 1, Math.floor(cursor / w) + (d === 2 ? 1 : d === 0 ? -1 : 0)));
+  const col = Math.max(0, Math.min(w - 1, cursor % w + (d === 1 ? 1 : d === 3 ? -1 : 0)));
+  choose(row * w + col);
+  if (focus) (mode === 'move' ? cellButtons : anchorButtons)[cursor].focus({ preventScroll: true });
+}
+const rect = (x, y, w, ht, rx, fill, other = '') => `<rect x="${x}" y="${y}" width="${w}" height="${ht}" rx="${rx}" fill="${fill}" ${other}/>`;
+const circle = (x, y, r, fill, other = '') => `<circle cx="${x}" cy="${y}" r="${r}" fill="${fill}" ${other}/>`;
+const line = (x, y, ex, ey, stroke, w, other = '') => `<path d="M${x},${y} L${ex},${ey}" fill="none" stroke="${stroke}" stroke-width="${w}" stroke-linecap="round" ${other}/>`;
+function wallLine(wall, stroke, width, distance, other = '') {
+  const v = indexAt(wall.at, A), x = xOf(v, A), y = yOf(v, A);
+  return wall.axis === 'h' ? line(x - distance, y, x + distance, y, stroke, width, other) :
+    line(x, y - distance, x, y + distance, stroke, width, other);
+}
+function piece(v, side, preview = false) {
+  const x = xOf(v, N), y = yOf(v, N), color = side === 0 ? '#224638' : '#904830';
+  const style = preview ? `stroke="${color}" stroke-width="2.5" stroke-dasharray="3 3"` : 'stroke="#fffefa" stroke-width="2"';
+  const body = side === 0 ? circle(x, y, 13, preview ? '#ddeada' : color, style) : rect(x - 12, y - 12, 24, 24, 6, preview ? '#f4e7d9' : color, style);
+  return body + (preview ? '' : side === 0 ? circle(x, y, 5, 'none', 'stroke="#fffefa" stroke-width="1.8"') : rect(x - 4.4, y - 4.4, 8.8, 8.8, 1.6, 'none', 'stroke="#fffefa" stroke-width="1.8"'));
+}
+function renderBoard(legal, error) {
+  const visible = !state.result, walking = mode === 'move';
+  $('cells').hidden = !visible || !walking;
+  $('anchors').hidden = !visible || walking;
+  let tiles = '', marks = '', ghost = '';
+  const files = Array.from({ length: N }, (_, i) => `<span>${'ABCDEFGHI'[flipped ? N - 1 - i : i]}</span>`).join('');
+  const ranks = Array.from({ length: N }, (_, i) => `<span>${flipped ? N - i : i + 1}</span>`).join('');
+  if ($('files').innerHTML !== files) $('files').innerHTML = files;
+  if ($('ranks').innerHTML !== ranks) $('ranks').innerHTML = ranks;
+  for (let v = 0; v < N * N; v++) {
+    const x = xOf(v, N), y = yOf(v, N), parity = (v % 2) === 0;
+    const logical = indexAt(v, N), r = Math.floor(logical / N);
+    const color = r === 0 ? '#d9e7d4' : r === N - 1 ? '#efdfcb' : parity ? '#f8f9f3' : '#eff3ea';
+    tiles += rect(x - 19, y - 19, 38, 38, 4, color);
+    const seats = state.players.indexOf(logical), style = legal.get(logical);
+    if (state.last?.kind === 'move' && (logical === state.last.from || logical === state.last.to)) {
+      marks += rect(x - 17, y - 17, 34, 34, 5, 'none', 'stroke="#a96f25" stroke-width="2.3"');
+    }
+    if (visible && walking && style) {
+      marks += circle(x, y, 15, '#dcebd9');
+      marks += style === 'step' ? circle(x, y, 3.4, '#446d53') : rect(x - 4, y - 4, 8, 8, 1.7, 'none', `stroke="#446d53" stroke-width="2" transform="rotate(45 ${x} ${y})"`);
+    }
+    if (walking && visible) {
+      const btn = cellButtons[v], desc = seats >= 0 ? SIDE[seats] : style ? `可${MOVE[style]}` : '不可移动到此';
+      btn.setAttribute('aria-label', `${name(logical)}，${desc}`);
+      btn.setAttribute('aria-pressed', draft?.to === logical);
+      btn.tabIndex = v === cursor ? 0 : -1;
+    }
+  }
+  if (!walking && visible) for (let v = 0; v < A * A; v++) {
+    const logical = indexAt(v, A), btn = anchorButtons[v];
+    marks += circle(xOf(v, A), yOf(v, A), 2.15, '#687f6d');
+    const why = draft?.at === logical && error ? `，${error}` : '';
+    btn.setAttribute('aria-label', `${anchorName(logical)}，${wallName(axis)}${why}`);
+    btn.setAttribute('aria-pressed', draft?.at === logical);
+    btn.tabIndex = v === cursor ? 0 : -1;
+  }
+  const walls = state.walls.map(w => {
+    const newest = state.last?.kind === 'wall' && state.last.at === w.at && state.last.axis === w.axis;
+    return (newest ? wallLine(w, '#d29b4b', 11, 37) : '') + wallLine(w, '#35473b', 7, 37);
+  }).join('');
+  if (draft && visible) {
+    if (draft.kind === 'wall') {
+      ghost = wallLine(draft, '#fffefa', 12, 35) + wallLine(draft, error ? '#a4432c' : '#367453', 8, 35, 'stroke-dasharray="9 5"');
+    } else {
+      const dest = indexAt(draft.to, N), x = xOf(dest, N), y = yOf(dest, N);
+      ghost = error ? rect(x - 17, y - 17, 34, 34, 5, 'none', 'stroke="#a4432c" stroke-width="2.5" stroke-dasharray="4 3"') : piece(dest, state.turn, true);
+    }
+  }
+  $('floors').innerHTML = tiles; $('marks').innerHTML = marks; $('walls').innerHTML = walls;
+  $('pawns').innerHTML = state.players.map((pos, side) => piece(indexAt(pos, N), side)).join('');
+  $('ghost').innerHTML = ghost;
+}
+function render() {
+  const visible = !state.result, legal = moves(state);
+  const error = !draft ? '' : draft.kind === 'move' ? (legal.has(draft.to) ? '' : '这格不能一步到达，试试亮起的格子') : wallCheck(state, draft).error || '';
+  const winner = state.result?.winner;
+  setText('turn', visible ? `轮到${SIDE[state.turn]}` : winner === null ? '这局和了' : `${SIDE[winner]}获胜`);
+  setText('count', visible ? `第 ${state.ply + 1} 手` : `共 ${state.ply} 手`);
+  for (const side of [0, 1]) {
+    const seat = $(`seat${side}`);
+    seat.classList.toggle('active', visible && state.turn === side);
+    const stock = `余墙 ${state.stock[side]}`;
+    if (seat.lastElementChild.textContent !== stock) seat.lastElementChild.textContent = stock;
+  }
+  for (const [id, side] of [['farGoal', Number(flipped)], ['nearGoal', Number(!flipped)]]) {
+    setText(id, `${SIDE[side]}终点`);
+    $(id).classList.toggle('clay', side === 1);
+  }
+  $('rotate').setAttribute('aria-label', `换视角（当前${SIDE[Number(flipped)]}朝上进攻）`);
+  renderBoard(legal, error);
+  const recent = state.last;
+  const last = !recent ? '本场景还没下棋。' : recent.kind === 'wall' ? `${SIDE[recent.side]}在 ${anchorName(recent.at)}放了${wallName(recent.axis)}。` :
+    `${SIDE[recent.side]}从 ${name(recent.from)} ${MOVE[recent.style]}到 ${name(recent.to)}。`;
+  setText('last', last);
+  const sceneId = $('scene').value;
+  const showSceneNote = !recent && (['race', 'lock'].includes(sceneId) ? mode === 'wall' : mode === 'move');
+  $('hint').classList.toggle('bad', !!error);
+  setText('hintTitle', !visible ? '结算' : error ? '不能选' : draft ? '预览' : showSceneNote ? '试一试' : '提示');
+  setText('hintText', !visible ? `${state.result.reason}。${last}` : error ? `${error}。` : draft?.kind === 'wall' ? `${anchorName(draft.at)} · ${wallName(draft.axis)}，确认后扣 1 堵墙。` :
+    draft ? `${MOVE[legal.get(draft.to)]}至 ${name(draft.to)}${atGoal(draft.to, state.turn) ? '，抵达终点' : ''}。` :
+    showSceneNote ? SCENES[sceneId].note : !recent && sceneId === 'race' ? '方棋差一步到线。切到「放墙」试着拖住对手。' :
+    mode === 'wall' ? '点四格交汇处预览墙，确认前可以换方向。' :
+    [...legal.values()].includes('detour') ? '对手身后不通，可以从侧面斜绕。' : '点亮格走棋，或切到「放墙」。');
+  $('controls').hidden = !visible;
+  $('orient').hidden = !visible || mode !== 'wall';
+  $('assist').hidden = !visible;
+  $('build').disabled = state.stock[state.turn] === 0;
+  pressed('move', mode === 'move'); pressed('build', mode === 'wall');
+  pressed('horizontal', axis === 'h'); pressed('vertical', axis === 'v');
+  $('submit').disabled = visible && (!draft || !!error);
+  setText('submit', !visible ? '再试一次' : mode === 'move' ? '确认移动' : '确认放墙');
+}
+$('scene').addEventListener('change', loadScene);
+$('reset').addEventListener('click', () => { loadScene(); $('scene').focus(); });
+$('rotate').addEventListener('click', () => {
+  cursor = cellOrAnchor() ** 2 - 1 - cursor;
+  flipped = !flipped;
+  render();
+});
+$('move').addEventListener('click', () => { if (mode !== 'move') { resetInput(); render(); } });
+$('build').addEventListener('click', () => { if (mode !== 'wall') { resetInput('wall'); render(); } });
+for (const [id, value] of [['horizontal', 'h'], ['vertical', 'v']]) {
+  $(id).addEventListener('click', () => {
+    axis = value;
+    if (draft?.kind === 'wall') draft = { ...draft, axis };
+    render();
+  });
+}
+$('surface').addEventListener('click', event => {
+  if (event.target !== $('surface') || mode !== 'wall' || state.result) return;
+  const box = $('surface').getBoundingClientRect();
+  const snap = (p, span) => Math.max(0, Math.min(A - 1, Math.round(p * N / span) - 1));
+  choose(snap(event.clientY - box.top, box.height) * A + snap(event.clientX - box.left, box.width));
+});
+for (const btn of $('assist').querySelectorAll('[data-arrow]')) {
+  const d = Number(btn.dataset.arrow);
+  btn.title = `${DIRECTION[d]}选点`;
+  btn.addEventListener('click', () => shift(d, false));
+}
+$('submit').addEventListener('click', event => {
+  if (state.result) { loadScene(); if (event.detail === 0) $('scene').focus(); return; }
+  const next = play(state, draft);
+  if (!next) return;
+  state = next;
+  resetInput();
+  render();
+  if (event.detail === 0 && !state.result) cellButtons[cursor].focus({ preventScroll: true });
+});
+loadScene();
+</script>
+</body>
+</html>

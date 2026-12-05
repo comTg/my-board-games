@@ -51,6 +51,17 @@ python -I .claude/skills/run-my-board-games/driver.py games-new
 - `solo-new` 只启动一台受控临时 AVD，首次启动应用前启用飞行模式、关闭 Wi‑Fi 和移动数据，验收结束时再确认没有活动的默认网络。两款游戏均从各自详情进入人机对战，逐一验证简单、普通、困难的玩家走棋、AI 应手和认输结算。读取 `solo-connect-four-match.png`、`solo-connect-four-result.png`、`solo-xiangqi-match.png` 和 `solo-xiangqi-result.png`（困难档）。此模式不访问公共中继。
 - `games-new` 用`QIJIAN_TEST_RELAY` 配置的中继配对两台受控临时 AVD。四子棋从详情建房并用带游戏类型的一次性邀请码加入，验证重力落子和竖连四子的胜负；中国象棋从详情向已配对好友发邀请，双方轮流选棋、选目标并确认走棋，七手后由红方将死获胜。两盘都核对双方的已确认手数、最近一手和自然终局胜负。读取 `connect-four-result.png`、`xiangqi-invite.png`、`xiangqi-move.png` 和 `xiangqi-result.png`。
 
+## 步步为营验收
+
+```bash
+python -I .claude/skills/run-my-board-games/driver.py solo-quoridor
+python -I .claude/skills/run-my-board-games/driver.py quoridor
+```
+
+- `solo-quoridor`：断网从详情开三档，逐档确认放墙、走棋和 AI 应手；简单档走到一方抵达对面底线，另两档检查认输。
+- `quoridor`：两台模拟器使用 `QIJIAN_TEST_RELAY` 指定的中继。从详情发好友邀请，检查客机旋转视角、横竖墙、非法交叉不换手、前后台重连和两端自然结算，再检查游戏邀请码开局。查看 `quoridor-invalid-wall.png` 与两端的结算截图。
+- 并行跑多组模拟器时，可分别传入 `--port-start 5570`、`--port-start 5580` 等不同起点，避免冷启动时争用端口。
+
 ## 环境准备（已在 Windows 验证）
 
 - Python 3.12（驱动只用标准库）、JDK 17（`JAVA_HOME` 指向 JDK 根目录）、Rust 和 `cargo` 在 `PATH`。在 Windows Git Bash 中给批处理工具传 Windows 路径；必要时用 `cygpath -w` 转换。

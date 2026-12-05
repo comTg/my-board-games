@@ -21,7 +21,7 @@ class QijianCodeTest {
         for ((game, wireId) in listOf(
             BoardGame.REVERSI to "reversi", BoardGame.TIC_TAC_TOE to "tic-tac-toe",
             BoardGame.CONNECT_FOUR to "connect-four", BoardGame.XIANGQI to "xiangqi",
-            BoardGame.FOOTBALL to "instruction-football",
+            BoardGame.FOOTBALL to "instruction-football", BoardGame.QUORIDOR to "quoridor",
         )) {
             val code = QijianCode(peer, token, game)
             assertEquals("QJ-G2.$wireId.$peer.$token", code.toString())

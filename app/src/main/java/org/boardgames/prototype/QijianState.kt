@@ -56,7 +56,10 @@ internal data class QijianMatch(
     val aiDifficulty: AiDifficulty? = null,
     val inCheck: Boolean = false,
     val football: FootballView? = null,
+    val quoridor: QuoridorView? = null,
 )
+
+internal data class QuoridorView(val position: QuoridorPosition, val lastFrom: Int?)
 
 /** Everything the football page draws; the settled round stays for the reveal and the recap. */
 internal data class FootballView(

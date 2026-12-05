@@ -76,6 +76,7 @@ internal fun BoardGame.sideName(stone: Int) = when (this) {
     BoardGame.CONNECT_FOUR -> if (stone == 1) "红" else "黄"
     BoardGame.XIANGQI -> if (stone == 1) "红" else "黑"
     BoardGame.FOOTBALL -> if (stone == 1) "先开球" else "后开球"
+    BoardGame.QUORIDOR -> if (stone == 1) "圆棋" else "方棋"
     else -> if (stone == 1) "黑" else "白"
 }
 
@@ -104,6 +105,10 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
     }
     if (match.football != null) {
         FootballMatchPage(state, match, dispatch, navigate, resign)
+        return
+    }
+    if (match.game == BoardGame.QUORIDOR) {
+        match.quoridor?.let { QuoridorMatchPage(state, match, it, dispatch, navigate, resign) }
         return
     }
     val result = match.result
@@ -399,6 +404,7 @@ private fun MatchBoard(
         BoardGame.CONNECT_FOUR -> Triple(Color(0xFF426F82), Color(0xFF244657), Color(0xFF567A8D))
         BoardGame.XIANGQI -> Triple(Color(0xFFF3DEB7), Color(0xFFDBB982), Color(0xFF835F39))
         BoardGame.FOOTBALL -> Triple(Color(0xFFE4EFDB), Color(0xFFD9E8CD), Color(0xFF1D4535))
+        BoardGame.QUORIDOR -> error("Quoridor uses its own board")
     }
     val shape = RoundedCornerShape(18.dp)
     val latestTap by rememberUpdatedState(onTap)
@@ -427,6 +433,7 @@ private fun MatchBoard(
             BoardGame.CONNECT_FOUR -> "七乘六棋盘"
             BoardGame.XIANGQI -> "九乘十棋盘"
             BoardGame.FOOTBALL -> "七列五行球场"
+            BoardGame.QUORIDOR -> "九乘九棋盘"
         })
         append("，共 ${match.moveCount} 手")
         match.last?.let { append("，最近一手 ${game.moveLabel(it)}") }

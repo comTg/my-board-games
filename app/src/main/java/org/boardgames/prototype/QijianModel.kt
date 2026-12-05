@@ -796,11 +796,11 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     }
 
     private fun update(current: Game, position: BoardPosition) {
-        if (position.revision >= current.position.revision) {
-            if (position.revision > current.position.revision || !current.connected) current.candidate = null
-            current.position = position
-            seen(current)
-        }
+        val previous = current.position
+        if (!BoardSnapshot.follows(previous, position)) return
+        if (position.revision > previous.revision || !current.connected) current.candidate = null
+        if (position.revision > previous.revision) current.position = position
+        seen(current)
     }
 
     private fun incoming(peer: String, body: JSONObject): JSONObject {
@@ -1006,11 +1006,18 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 XiangqiEnd.MOVE_LIMIT -> "达到棋局步数上限，判和。"
                 null -> null
             }
+            game == BoardGame.QUORIDOR -> when (quoridor?.end) {
+                QuoridorEnd.GOAL -> "先抵达对面底线。"
+                QuoridorEnd.REPETITION -> "同一局面第三次出现，判和。"
+                QuoridorEnd.MOVE_LIMIT -> "达到 256 手上限，判和。"
+                null -> null
+            }
             winner == 0 -> "棋盘已下满，双方均未连成五子。"
             else -> "${if (winner == 1) "黑" else "白"}棋连成五子或以上。"
         }
         return QijianMatch(game, board, legalMoves, passed, myStone, turn, moves.lastOrNull(),
-            winning, result, connection, candidate, pending, moves.size, reason, difficulty, inCheck)
+            winning, result, connection, candidate, pending, moves.size, reason, difficulty, inCheck,
+            quoridor = quoridor?.let { QuoridorView(it, quoridorLastFrom) })
     }
 
     private fun FootballSession.toMatch(
@@ -1051,19 +1058,12 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         fun answer(status: String) = JSONObject().put("status", status)
         fun parse(text: String) = runCatching { JSONObject(text) }.getOrNull()
 
-        // Only messages from legacy Gomoku may omit the game. An explicit unknown value never falls back.
-        fun readGame(body: JSONObject): BoardGame? = if (!body.has("game")) BoardGame.GOMOKU
-            else (body.opt("game") as? String)?.let(BoardGame::fromWire)
+        fun readGame(body: JSONObject) = BoardSnapshot.readGame(body)
 
-        fun snapshot(game: Game, kind: String = "position"): JSONObject = gamePacket(kind, game.id, game.position.game)
-            .put("moves", JSONArray(game.position.moves)).put("resigned", game.position.resigned ?: 0)
-        fun readPosition(body: JSONObject, id: String, game: BoardGame): BoardPosition? {
-            if (body.optString("kind") !in setOf("position", "snapshot") || body.optString("id") != id || readGame(body) != game) return null
-            val array = body.optJSONArray("moves")?.takeIf { it.length() <= game.maxMoves } ?: return null
-            val resigned = (body.opt("resigned") as? Int)?.takeIf { it in 0..2 } ?: return null
-            val moves = List(array.length()) { array.opt(it) as? Int ?: return null }
-            return BoardPosition.restore(game, moves, resigned.takeIf { it != 0 })
-        }
+        fun snapshot(game: Game, kind: String = "position") =
+            BoardSnapshot.write(gamePacket(kind, game.id, game.position.game), game.position)
+
+        fun readPosition(body: JSONObject, id: String, game: BoardGame) = BoardSnapshot.read(body, id, game)
 
         /**
          * One body carries everything a peer may know: the settled rounds, this round's digest and,

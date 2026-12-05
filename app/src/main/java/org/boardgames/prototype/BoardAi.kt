@@ -10,7 +10,8 @@ internal enum class AiDifficulty(val title: String) {
     HARD("困难");
 
     fun description(game: BoardGame): String = when (this) {
-        EASY -> "随机选择合法走法，适合练手。"
+        EASY -> if (game == BoardGame.QUORIDOR) "偏向向前赶路，偶尔放墙，适合练手。"
+            else "随机选择合法走法，适合练手。"
         NORMAL -> when (game) {
             BoardGame.GOMOKU -> "会看眼前的机会和威胁。"
             BoardGame.REVERSI -> "会抢角，也会尽量限制你的落点。"
@@ -18,6 +19,7 @@ internal enum class AiDifficulty(val title: String) {
             BoardGame.CONNECT_FOUR -> "会拦截连四，也会避开落子后送出的连四。"
             BoardGame.XIANGQI -> "会判断吃子、应将和眼前的交换。"
             BoardGame.FOOTBALL -> "会防你眼前的射门，也会抢门前两列。"
+            BoardGame.QUORIDOR -> "会比较双方的最短路，也会阻止眼前的到线机会。"
         }
         HARD -> when (game) {
             BoardGame.GOMOKU -> "会算连续冲四，也会尝试提前拆掉你的杀法。"
@@ -26,6 +28,7 @@ internal enum class AiDifficulty(val title: String) {
             BoardGame.CONNECT_FOUR -> "会提前布局多重威胁，并尝试算清短残局。"
             BoardGame.XIANGQI -> "会多算几步，并继续检查吃子和应将后的变化。"
             BoardGame.FOOTBALL -> "会算两回合的球路，尽量不给你留空门。"
+            BoardGame.QUORIDOR -> "会往后多算几手，预判你怎样绕路或反封。"
         }
     }
 }
@@ -44,6 +47,7 @@ internal object BoardAi {
     ): Int? {
         checkCancelled()
         if (position.winner != null) return null
+        position.quoridor?.let { return QuoridorAi.choose(it, difficulty, random, checkCancelled) }
         if (difficulty == AiDifficulty.EASY) {
             val moves = if (position.game == BoardGame.GOMOKU) gomokuCandidates(position) else position.legalMoves
             return moves.randomOrNull(random)
@@ -56,6 +60,7 @@ internal object BoardAi {
             BoardGame.CONNECT_FOUR -> ConnectFourAi.chooseMove(position, hard, checkCancelled)
             BoardGame.XIANGQI -> XiangqiAi.chooseMove(position, hard, checkCancelled)
             BoardGame.FOOTBALL -> null
+            BoardGame.QUORIDOR -> error("Quoridor requires its rule state")
         }
     }
 

@@ -185,6 +185,7 @@ private fun BoardGame.summary() = when (this) {
     BoardGame.CONNECT_FOUR -> "七列六行 · 投子连四"
     BoardGame.XIANGQI -> "九列十行 · 红方先行"
     BoardGame.FOOTBALL -> "七列五行 · 同时出招，先得三球"
+    BoardGame.QUORIDOR -> "九行九列 · 走棋或放墙，先到对面就赢"
 }
 
 private fun BoardGame.rules() = when (this) {
@@ -194,6 +195,7 @@ private fun BoardGame.rules() = when (this) {
     BoardGame.CONNECT_FOUR -> "7 列 6 行，红方先行。选一列投子，棋子落到该列最低的空格，满列不能投。横、竖或斜向先连成四颗或更多的一方获胜；满盘无人连四则和局。"
     BoardGame.XIANGQI -> "红方先行。先选己方棋子，再选目标；被将军时必须应将。不能让将帅在同一列无子相隔。将死或困毙的一方判负。采用休闲裁决：同一局面第三次出现时，单方长将判负，其余判和；满 512 手未决胜也判和，不裁定竞赛长捉。"
     BoardGame.FOOTBALL -> "7 列 × 5 行球场，每人一名球员，双方同时出招后一起揭晓。持球方可带球、护球或射门（须在对方门前两列），防守方可补位、抢断或封堵。结算顺序固定：先同时移动，再判定抢断，最后沿球路判定射门。抢断落空或被护球挡下，下一回合不能抢断。进球后由丢球方开球。先得 3 球获胜；否则第 24 回合结束后比分高者胜，同分为平局。"
+    BoardGame.QUORIDOR -> "9 × 9 棋盘，圆棋先走。每回合走棋或放墙，二选一；先到对面底线即胜。棋子沿横竖走一格，隔墙不可通行；贴着对手且中间没墙时可以直跳，身后被墙或棋盘边缘挡住时才可斜绕。每方 10 堵墙，每堵挡住两条相邻通路，不可交叉、重叠或封死任何一方的路线。局面三次重复或满 256 手判和，同手到线优先。"
 }
 
 @Composable
@@ -563,6 +565,10 @@ private fun Hero(game: BoardGame, detail: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun MiniBoard(modifier: Modifier, game: BoardGame, elevation: Dp = 2.dp) {
+    if (game == BoardGame.QUORIDOR) {
+        QuoridorMiniBoard(modifier, elevation)
+        return
+    }
     val intersections = game == BoardGame.GOMOKU
     val shape = RoundedCornerShape(12.dp)
     val (light, dark, grid) = when (game) {
@@ -572,6 +578,7 @@ private fun MiniBoard(modifier: Modifier, game: BoardGame, elevation: Dp = 2.dp)
         BoardGame.CONNECT_FOUR -> Triple(Color(0xFF426F82), Color(0xFF244657), Color(0xFF6D95A5))
         BoardGame.XIANGQI -> Triple(Color(0xFFF3DEB7), Color(0xFFDBB982), Color(0xFF835F39))
         BoardGame.FOOTBALL -> Triple(Color(0xFFE4EFDB), Color(0xFFCFE2C4), Color(0xFF1D4535))
+        BoardGame.QUORIDOR -> error("Quoridor uses its own mini board")
     }
     val piecePaint = remember { xiangqiPaint() }
     Canvas(modifier.qShadow(elevation, shape).clip(shape)) {
@@ -714,7 +721,7 @@ private fun QijianState.canInvite() = canStart() && online && friendId != null
 @Composable
 private fun GameDetail(state: QijianState, dispatch: (QijianAction) -> Unit, navigate: (QijianPage) -> Unit, rules: () -> Unit) {
     val game = state.selectedGame
-    Hero(game, detail = true, onClick = rules)
+    if (game == BoardGame.QUORIDOR) QuoridorDetailHero(rules) else Hero(game, detail = true, onClick = rules)
     LinkCard("人机对战", "可选难度，无需联网", "cpu", enabled = state.canStartAi()) {
         dispatch(QijianAction.OpenAiSetup(game))
     }
@@ -729,6 +736,7 @@ private fun GameDetail(state: QijianState, dispatch: (QijianAction) -> Unit, nav
     PlayBlocker(state, navigate)
     LinkCard("创建邀请码房间", "分享给好友，加入后直接开局", "share", enabled = state.canStart()) { dispatch(QijianAction.CreateRoom(game)) }
     LinkCard("输入游戏邀请码", "加入好友已经创建的房间", "link") { navigate(QijianPage.JOIN) }
+    if (game == BoardGame.QUORIDOR) QuoridorDetailGuide()
 }
 
 private fun BoardGame.seatLine(first: String, second: String) = if (this == BoardGame.FOOTBALL)

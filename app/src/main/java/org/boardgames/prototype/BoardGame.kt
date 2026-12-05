@@ -6,7 +6,8 @@ internal enum class BoardGame(val wireId: String, val title: String, val width: 
     TIC_TAC_TOE("tic-tac-toe", "井字棋", 3, 3, 9),
     CONNECT_FOUR("connect-four", "四子棋", 7, 6, 42),
     XIANGQI("xiangqi", "中国象棋", 9, 10, 512),
-    FOOTBALL("instruction-football", "指令足球", 7, 5, 48);
+    FOOTBALL("instruction-football", "指令足球", 7, 5, 48),
+    QUORIDOR("quoridor", "步步为营", 9, 9, QuoridorRules.MOVE_LIMIT);
 
     val size get() = width // Legacy square-board callers.
     val cells get() = width * height
