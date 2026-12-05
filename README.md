@@ -69,7 +69,7 @@
 - 在 [GitHub Releases](https://github.com/comTg/my-board-games/releases/latest) 下载 `qijian-release.apk`。同一个签名 APK 支持 `arm64-v8a` 真机与 `x86_64` 模拟器，要求 Android 7.0 或更新版本。以前安装的调试 APK 若与发布版签名不同，不能覆盖升级；卸载会清除本地配对等应用数据。
 - 发布版打开 App 时会检查 GitHub 的最新正式版本；发现更新后，「游戏」页右上角的下载图标显示提示。点「下载并安装」，App 会校验下载文件及 APK 的签名、应用 ID 和版本，再打开 Android 安装器。首次可能需要给「棋间」开启安装未知应用的权限，且每次都由用户在系统界面确认安装。网络不可用时仍能离线下棋。
 - 只想验证云端编译，可在 Actions 手动运行 **Android Release**；这会运行单元测试，并生成**未签名**的 APK 工件，不会发布供用户更新的版本。
-- 发布新版本时，在 `gradle.properties` 修改 `qijianVersionName`（例如 `0.1.2`）并递增 `qijianVersionCode`；将改动合入默认分支后，推送对应的 `v0.1.2` 标签。Actions 会构建、签名并上传 `qijian-release.apk` 和 `qijian-update.json`，确认版本号比上次正式版更高后才标为最新版本。不要并行推送多个发布标签，也不要以预发布版覆盖最新正式版。
+- 发布新版本时，在 `gradle.properties` 修改 `qijianVersionName`（例如 `0.1.3`）并递增 `qijianVersionCode`；将改动合入默认分支后，推送对应的 `v0.1.3` 标签。Actions 会构建、签名并上传 `qijian-release.apk` 和 `qijian-update.json`，确认版本号比上次正式版更高后才标为最新版本。不要并行推送多个发布标签，也不要以预发布版覆盖最新正式版。
 - 发布需在仓库的 Actions Secrets 配置 `ANDROID_KEYSTORE_BASE64`（PKCS#12 文件的 Base64）和 `ANDROID_KEYSTORE_PASSWORD`，以及 Actions Variables 的 `ANDROID_SIGNER_SHA256`（发布证书的 64 位十六进制 SHA-256，小写、无冒号）。密钥别名为 `qijian`，密钥与容器使用同一密码。密钥和密码都要在 GitHub 之外安全备份，后续更新务必用同一密钥，且不要把密钥、密码或其 Base64 提交到 Git。
 
 ## 七、旧联机诊断与历史验收

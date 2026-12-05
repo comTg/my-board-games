@@ -35,7 +35,9 @@ jobs:
           java-version: '17'
       - name: Prepare Android and Rust toolchains
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          # The runner includes the SDK, but sdkmanager is not on PATH.
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" \
+            'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
           rustup toolchain install 1.97.1 --profile minimal --target aarch64-linux-android --target x86_64-linux-android
           printf 'RUSTUP_TOOLCHAIN=1.97.1\n' >> "$GITHUB_ENV"
           cargo +1.97.1 install cargo-ndk --version 4.1.2 --locked
@@ -69,8 +71,8 @@ jobs:
         with:
           name: qijian-unsigned
           path: ${{ runner.temp }}/qijian-build
-      - name: Prepare Android signing tools
-        run: sdkmanager 'build-tools;36.0.0'
+      - name: Check Android signing tools
+        run: test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
       - name: Align, sign and verify the release APK
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
