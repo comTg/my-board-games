@@ -12,7 +12,8 @@ import org.junit.Test
 
 class BoardAiTest {
     @Test fun everyGameHasLegalAiRepliesInAllDifficultiesAndStopsAtGameOver() {
-        for (game in BoardGame.entries) {
+        // Football settles simultaneous commands and has no BoardPosition; FootballAiTest covers it.
+        for (game in BoardGame.entries - BoardGame.FOOTBALL) {
             val start = BoardPosition.initial(game)
             val afterPlayer = start.play(start.turn, start.legalMoves.first())!!
             for (difficulty in AiDifficulty.entries) {

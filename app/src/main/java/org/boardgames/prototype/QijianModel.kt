@@ -45,6 +45,12 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private var aiGame: AiGame? = null
     private var aiJob: Job? = null
 
+    private class FootballBrain(val session: FootballSession, val difficulty: AiDifficulty)
+    private var footballAi: FootballBrain? = null
+    private var footballAiJob: Job? = null
+    // The kickoff alternates between matches; the host decides and the guest reads it from the snapshot.
+    private var footballFirst = 1
+
     private data class Pairing(
         val code: QijianCode, val peer: String, val host: Boolean, val until: Long,
         var confirmed: Boolean = false, var remote: Boolean = false,
@@ -81,19 +87,61 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     // Keep one final snapshot available if a rematch starts before the guest syncs.
     private var previousFinish: Game? = null
 
+    private data class FootballGame(
+        val id: String, val peer: String, val host: Boolean, val type: QijianInviteType,
+        val session: FootballSession,
+        var pending: Boolean = false,
+        var lastSeen: Long = now(),
+        var connected: Boolean = true,
+        var lastCheck: Long = 0,
+        var checking: Boolean = false,
+        var sentReveal: Int = 0,
+    )
+    private var footballGame: FootballGame? = null
+    private var previousFootball: FootballGame? = null
+
     private fun replaceGame(next: Game) {
         previousFinish = game?.takeIf { it.host && it.position.winner != null }
         game = next
         aiJob?.cancel()
         aiGame = null
+        footballAiJob?.cancel()
+        footballAi = null
+        footballGame = null
+        previousFootball = null
     }
 
-    private fun onAiPage() = page == QijianPage.AI_SETUP || (page == QijianPage.MATCH && aiGame != null)
+    private fun replaceFootball(next: FootballGame) {
+        previousFootball = footballGame?.takeIf { it.host && it.session.over }
+        footballGame = next
+        aiJob?.cancel()
+        aiGame = null
+        game = null
+        previousFinish = null
+    }
+
+    private fun onAiPage() = page == QijianPage.AI_SETUP ||
+        (page == QijianPage.MATCH && (aiGame != null || footballAi != null))
 
     private fun startAi(boardGame: BoardGame, difficulty: AiDifficulty) {
         if (!checkIdle()) return
         aiJob?.cancel()
-        aiGame = AiGame(BoardPosition.initial(boardGame), difficulty)
+        if (boardGame == BoardGame.FOOTBALL) {
+            footballAiJob?.cancel()
+            footballAi = FootballBrain(FootballSession(token(), 1, footballFirst), difficulty)
+            footballFirst = 3 - footballFirst
+            footballGame = null
+            previousFootball = null
+            game = null
+            previousFinish = null
+            aiGame = null
+        } else {
+            footballAiJob?.cancel()
+            footballAi = null
+            footballGame = null
+            previousFootball = null
+            aiGame = AiGame(BoardPosition.initial(boardGame), difficulty)
+        }
         selectedGame = boardGame
         selectedDifficulty = difficulty
         page = QijianPage.MATCH
@@ -134,13 +182,35 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         }
     }
 
+    /** The AI answers from the public position only, so it never sees the command just locked. */
+    private fun settleFootballAi(current: FootballBrain) {
+        footballAiJob?.cancel()
+        footballAiJob = viewModelScope.launch {
+            val before = current.session.position
+            delay(320)
+            val command = withContext(Dispatchers.Default) {
+                FootballAi.choose(before, FootballRules.other(current.session.seat), current.difficulty,
+                    checkCancelled = { ensureActive() })
+            } ?: return@launch
+            if (footballAi !== current || current.session.position !== before) return@launch
+            if (current.session.settleLocally(command)) advance(current.session)
+            publish()
+        }
+    }
+
+    /** The reveal is a local presentation, so a settled round never blocks the next command. */
+    private fun advance(session: FootballSession) {
+        if (session.phase == FootballPhase.REVEAL) session.next()
+    }
+
     fun setForeground(active: Boolean, keepMatchTransport: Boolean = false) {
         foreground = active
         if (active) {
             retryTransportAt = 0
             game?.lastCheck = 0
+            footballGame?.lastCheck = 0
             connect()
-        } else if (keepMatchTransport && game?.let { it.position.winner == null } == true) {
+        } else if (keepMatchTransport && liveOnline()) {
             // Keep the same iroh endpoint while an in-memory game is suspended. It can
             // follow network changes; rebinding on every brief background hop breaks that continuity.
             online = false
@@ -196,22 +266,45 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             QijianAction.Resign -> submitMove(true)
             QijianAction.Retry -> {
                 game?.let { it.lastSeen = now(); it.lastCheck = 0; pollGame(it) }
+                footballGame?.let { it.lastSeen = now(); it.lastCheck = 0; pollFootball(it) }
                 retryTransportAt = 0
                 connect()
             }
             QijianAction.Rematch -> {
                 val local = aiGame
-                if (local != null) {
-                    if (local.position.winner != null) startAi(local.position.game, local.difficulty)
-                } else {
-                    game?.takeIf { it.position.winner != null }?.let {
+                val football = footballAi
+                val live = footballGame
+                when {
+                    football != null -> if (football.session.over) startAi(BoardGame.FOOTBALL, football.difficulty)
+                    live != null -> if (live.session.over) {
+                        if (live.peer == friend && online) inviteFriend(BoardGame.FOOTBALL) else createRoom(BoardGame.FOOTBALL)
+                    }
+                    local != null -> if (local.position.winner != null) startAi(local.position.game, local.difficulty)
+                    else -> game?.takeIf { it.position.winner != null }?.let {
                         if (it.peer == friend && online) inviteFriend(it.position.game) else createRoom(it.position.game)
                     }
                 }
             }
             QijianAction.ClearMessage -> message = null
+            is QijianAction.FootballPick -> if (page == QijianPage.MATCH) footballSession()?.pick(action.kind)
+            is QijianAction.FootballTarget -> if (page == QijianPage.MATCH) footballSession()?.target(action.value)
+            QijianAction.FootballLock -> if (page == QijianPage.MATCH) lockFootball()
         }
         publish()
+    }
+
+    private fun footballSession() = footballAi?.session ?: footballGame?.session
+
+    private fun lockFootball() {
+        val local = footballAi
+        if (local != null) {
+            if (local.session.lock()) settleFootballAi(local)
+            return
+        }
+        val current = footballGame ?: return
+        if (!current.connected || current.pending || current.session.over) return
+        if (!current.session.lock()) return
+        sendFootball(current)
     }
 
     private fun loadFriend(): String? {
@@ -268,6 +361,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private fun pauseGame() {
         game?.let { it.checking = false; it.pending = false; it.candidate = null; it.connected = false }
+        footballGame?.let { it.checking = false; it.pending = false; it.connected = false }
     }
 
     private fun receive(event: JSONObject) {
@@ -335,6 +429,8 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             if (activeOffer != null && activeOffer.status == QijianInviteStatus.OPENING && !opening && time - lastOpening >= 2_000) open(activeOffer)
             val active = game
             if (active != null && active.position.winner == null && !active.checking && time - active.lastCheck >= 3_000) pollGame(active)
+            val live = footballGame
+            if (live != null && !live.session.over && !live.checking && time - live.lastCheck >= 1_500) pollFootball(live)
         }
         publish()
     }
@@ -422,8 +518,12 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         message = "已在本机解除配对。"
     }
 
-    private fun hasLiveMatch() = game?.position?.let { it.winner == null } == true ||
-        aiGame?.position?.let { it.winner == null } == true
+    private fun liveOnline() = game?.let { it.position.winner == null } == true ||
+        footballGame?.session?.over == false
+
+    private fun hasLiveMatch() = liveOnline() ||
+        aiGame?.position?.let { it.winner == null } == true ||
+        footballAi?.session?.over == false
 
     private fun checkFree() = checkIdle() && requireReady()
 
@@ -492,6 +592,16 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         request(peer, gamePacket(kind, current.id, current.game)) { reply ->
             opening = false
             if (offer !== current || current.status != QijianInviteStatus.OPENING || reply == null) return@request
+            if (current.game == BoardGame.FOOTBALL) {
+                val session = readFootballStart(reply, current.id) ?: run {
+                    current.status = if (reply.optString("status") == "busy") QijianInviteStatus.BUSY else QijianInviteStatus.FAILED
+                    return@request
+                }
+                current.status = QijianInviteStatus.STARTED
+                replaceFootball(FootballGame(current.id, peer, false, current.type, session))
+                page = QijianPage.MATCH
+                return@request
+            }
             val position = readPosition(reply, current.id, current.game)
             if (position != null) {
                 current.status = QijianInviteStatus.STARTED
@@ -521,6 +631,10 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     }
 
     private fun submitMove(resign: Boolean) {
+        if (footballAi != null || footballGame != null) {
+            if (resign) resignFootball()
+            return
+        }
         aiGame?.let { submitAiMove(it, resign); return }
         val current = game ?: return
         if (!current.connected || current.pending || current.position.winner != null) return
@@ -572,6 +686,84 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         if (game !== current) return
         current.connected = false
         current.candidate = null
+    }
+
+    private fun resignFootball() {
+        val local = footballAi
+        if (local != null) {
+            footballAiJob?.cancel()
+            local.session.resign()
+            return
+        }
+        val current = footballGame ?: return
+        if (!current.connected || current.pending || current.session.phase != FootballPhase.CHOOSE) return
+        if (!current.session.resign()) return
+        sendFootball(current)
+    }
+
+    private fun sendFootball(current: FootballGame) {
+        if (!ready) { missingFootball(current); return }
+        val kind = if (current.host) "fball_ping" else "fball_sync"
+        current.pending = true
+        request(current.peer, footballState(current, kind)) { reply ->
+            if (footballGame !== current) return@request
+            current.pending = false
+            if (reply == null || !applyFootball(current, reply)) { missingFootball(current); return@request }
+            seenFootball(current)
+            val reveal = current.session.outgoingReveal()
+            if (reveal != null && reveal.first != current.sentReveal) {
+                current.sentReveal = reveal.first
+                sendFootball(current)
+            }
+        }
+    }
+
+    private fun pollFootball(current: FootballGame) {
+        current.lastCheck = now()
+        if (!ready || current.checking) return
+        current.checking = true
+        val kind = if (current.host) "fball_ping" else "fball_sync"
+        request(current.peer, footballState(current, kind)) { reply ->
+            if (footballGame !== current) return@request
+            current.checking = false
+            if (reply == null || !applyFootball(current, reply)) missingFootball(current) else seenFootball(current)
+        }
+    }
+
+    private fun seenFootball(current: FootballGame) {
+        current.lastSeen = now()
+        current.connected = true
+    }
+
+    private fun missingFootball(current: FootballGame) {
+        if (footballGame !== current) return
+        current.connected = false
+    }
+
+    /** Applies a peer state body: settled rounds first, then this round's digest and reveal. */
+    private fun applyFootball(current: FootballGame, body: JSONObject): Boolean {
+        val session = current.session
+        if (body.optString("id") != current.id || readGame(body) != BoardGame.FOOTBALL) return false
+        val first = (body.opt("first") as? Int)?.takeIf { it in 1..2 } ?: return false
+        val array = body.optJSONArray("rounds") ?: return false
+        if (array.length() > FootballRules.MAX_ROUNDS * 2) return false
+        val rounds = ArrayList<Int>(array.length())
+        for (index in 0 until array.length()) rounds += (array.opt(index) as? Int) ?: return false
+        val resigned = (body.opt("resigned") as? Int)?.takeIf { it in 0..2 } ?: return false
+        if (!session.adopt(first, rounds, resigned.takeIf { it != 0 })) return true
+        val round = (body.opt("rnd") as? Int) ?: return false
+        if (round == session.position.round && !session.over) {
+            val digest = body.optString("lockDigest")
+            if (digest.isNotEmpty()) session.peerLock(round, digest)
+            // A reveal that arrives before this device locked is dropped; the peer resends it.
+            if (session.locked) {
+                val salt = body.optString("revealSalt")
+                val code = body.opt("revealCode") as? Int
+                if (salt.isNotEmpty() && code != null) session.peerReveal(round, code, salt)
+            }
+        }
+        advance(session)
+        return true
     }
 
     private fun update(current: Game, position: BoardPosition) {
@@ -629,6 +821,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             "join", "accept" -> {
                 val type = if (kind == "join") QijianInviteType.ROOM else QijianInviteType.DIRECT
                 val boardGame = readGame(body) ?: return answer("invalid")
+                if (boardGame == BoardGame.FOOTBALL) return openFootball(id, peer, type)
                 val active = game
                 if (active != null && active.host && active.id == id && active.peer == peer && active.type == type) {
                     if (boardGame != active.position.game) return answer("invalid")
@@ -655,6 +848,18 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             }
         }
         val boardGame = readGame(body) ?: return answer("invalid")
+        if (kind == "fball_ping" || kind == "fball_sync") {
+            if (boardGame != BoardGame.FOOTBALL) return answer("invalid")
+            val active = footballGame?.takeIf { it.id == id && it.peer == peer }
+            val target = active ?: previousFootball?.takeIf { it.id == id && it.peer == peer } ?: return answer("invalid")
+            if (active != null) {
+                // The guest syncs up to the host and the host pings the guest; both bodies are states.
+                if ((kind == "fball_sync") != active.host) return answer("invalid")
+                applyFootball(active, body)
+            }
+            seenFootball(target)
+            return footballState(target, "fball_state")
+        }
         val active = game?.takeIf { it.id == id && it.peer == peer && it.position.game == boardGame } ?: run {
             val finished = previousFinish?.takeIf { it.id == id && it.peer == peer && it.position.game == boardGame }
             return if (finished != null && kind in setOf("sync", "move", "resign")) snapshot(finished) else answer("invalid")
@@ -685,6 +890,27 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         }
     }
 
+    private fun openFootball(id: String, peer: String, type: QijianInviteType): JSONObject {
+        val active = footballGame
+        if (active != null && active.host && active.id == id && active.peer == peer && active.type == type) {
+            seenFootball(active)
+            return footballState(active, "fball_state")
+        }
+        if (hasLiveMatch()) return answer("busy")
+        val current = offer?.takeIf {
+            it.outbound && it.id == id && it.type == type && it.game == BoardGame.FOOTBALL && now() < it.until &&
+                (it.status == QijianInviteStatus.WAITING || it.status == QijianInviteStatus.SENDING)
+        } ?: return answer("invalid")
+        if (type == QijianInviteType.DIRECT && (current.peer != peer || friend != peer)) return answer("invalid")
+        current.peer = peer
+        current.status = QijianInviteStatus.STARTED
+        val match = FootballGame(id, peer, true, type, FootballSession(id, 1, footballFirst))
+        footballFirst = 3 - footballFirst
+        replaceFootball(match)
+        page = QijianPage.MATCH
+        return footballState(match, "fball_state")
+    }
+
     private fun publish() {
         val player = self
         mutableState.value = QijianState(page, ready, player, friend, online,
@@ -696,6 +922,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 QijianInvitation(it.game, it.type, it.status, code, it.peer, it.until)
             },
             aiGame?.let { it.position.toMatch(HUMAN_STONE, QijianConnection.LOCAL, it.candidate, difficulty = it.difficulty) }
+                ?: footballAi?.let { it.session.toMatch(QijianConnection.LOCAL, difficulty = it.difficulty) }
                 ?: game?.let {
                     val connection = when {
                         it.position.winner != null || (ready && it.connected) -> QijianConnection.ONLINE
@@ -703,6 +930,14 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                         else -> QijianConnection.RECONNECTING
                     }
                     it.position.toMatch(it.myStone, connection, it.candidate, it.pending)
+                }
+                ?: footballGame?.let {
+                    val connection = when {
+                        it.session.over || (ready && it.connected) -> QijianConnection.ONLINE
+                        now() - it.lastSeen >= 20_000 -> QijianConnection.LOST
+                        else -> QijianConnection.RECONNECTING
+                    }
+                    it.session.toMatch(connection, it.pending)
                 },
             message, pairCalling, selectedGame, selectedDifficulty,
         )
@@ -748,6 +983,30 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             winning, result, connection, candidate, pending, moves.size, reason, difficulty, inCheck)
     }
 
+    private fun FootballSession.toMatch(
+        connection: QijianConnection,
+        pending: Boolean = false,
+        difficulty: AiDifficulty? = null,
+    ): QijianMatch {
+        val current = position
+        val result = when (current.winner) {
+            null -> null
+            0 -> QijianResult.DRAW
+            seat -> QijianResult.WIN
+            else -> QijianResult.LOSS
+        }
+        val reason = when {
+            current.winner == null -> null
+            current.resigned == seat -> "你已认输。"
+            current.resigned != null -> "对手已认输。"
+            else -> "${FootballRules.reason(current)}。"
+        }
+        return QijianMatch(BoardGame.FOOTBALL, emptyList(), emptySet(), null, seat, current.holder, null,
+            emptyList(), result, connection, null, pending, current.rounds.size / 2, reason, difficulty,
+            football = FootballView(seat, current, FootballRules.legal(current, seat), phase, draftKind, draft,
+                why, fault, lastRound, peerLocked))
+    }
+
     private companion object {
         const val HUMAN_STONE = 1
         const val AI_STONE = 2
@@ -774,6 +1033,35 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             val resigned = (body.opt("resigned") as? Int)?.takeIf { it in 0..2 } ?: return null
             val moves = List(array.length()) { array.opt(it) as? Int ?: return null }
             return BoardPosition.restore(game, moves, resigned.takeIf { it != 0 })
+        }
+
+        /**
+         * One body carries everything a peer may know: the settled rounds, this round's digest and,
+         * once the peer's digest is known, this round's plaintext command and salt.
+         */
+        fun footballState(game: FootballGame, kind: String): JSONObject {
+            val session = game.session
+            val current = session.position
+            val lock = session.outgoingLock()
+            val reveal = session.outgoingReveal()
+            return gamePacket(kind, game.id, BoardGame.FOOTBALL)
+                .put("first", current.first)
+                .put("rounds", JSONArray(current.rounds))
+                .put("resigned", current.resigned ?: 0)
+                .put("rnd", current.round)
+                .put("lockRound", lock?.first ?: 0)
+                .put("lockDigest", lock?.second ?: "")
+                .put("revealRound", reveal?.first ?: 0)
+                .put("revealCode", reveal?.second ?: 0)
+                .put("revealSalt", reveal?.third ?: "")
+        }
+
+        /** A fresh match must start empty, so a guest never adopts a snapshot it cannot verify. */
+        fun readFootballStart(body: JSONObject, id: String): FootballSession? {
+            if (body.optString("kind") != "fball_state" || body.optString("id") != id || readGame(body) != BoardGame.FOOTBALL) return null
+            val first = (body.opt("first") as? Int)?.takeIf { it in 1..2 } ?: return null
+            if (body.optJSONArray("rounds")?.length() != 0 || body.opt("resigned") != 0) return null
+            return FootballSession(id, 2, first)
         }
     }
 }

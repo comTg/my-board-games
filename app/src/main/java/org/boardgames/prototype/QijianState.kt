@@ -53,6 +53,21 @@ internal data class QijianMatch(
     val reason: String? = null,
     val aiDifficulty: AiDifficulty? = null,
     val inCheck: Boolean = false,
+    val football: FootballView? = null,
+)
+
+/** Everything the football page draws; the settled round stays for the reveal and the recap. */
+internal data class FootballView(
+    val seat: Int,
+    val position: FootballPosition,
+    val legal: FootballLegal,
+    val phase: FootballPhase,
+    val draftKind: FootballKind?,
+    val draft: FootballCommand?,
+    val why: String?,
+    val fault: String?,
+    val round: FootballRound?,
+    val peerLocked: Boolean,
 )
 
 internal sealed interface QijianAction {
@@ -78,4 +93,7 @@ internal sealed interface QijianAction {
     data object Retry : QijianAction
     data object Rematch : QijianAction
     data object ClearMessage : QijianAction
+    data class FootballPick(val kind: FootballKind) : QijianAction
+    data class FootballTarget(val value: Int) : QijianAction
+    data object FootballLock : QijianAction
 }

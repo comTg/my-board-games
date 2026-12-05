@@ -75,6 +75,7 @@ internal fun BoardGame.sideName(stone: Int) = when (this) {
     BoardGame.TIC_TAC_TOE -> if (stone == 1) "叉" else "圈"
     BoardGame.CONNECT_FOUR -> if (stone == 1) "红" else "黄"
     BoardGame.XIANGQI -> if (stone == 1) "红" else "黑"
+    BoardGame.FOOTBALL -> if (stone == 1) "先开球" else "后开球"
     else -> if (stone == 1) "黑" else "白"
 }
 
@@ -90,7 +91,8 @@ private fun xiangqiPieceName(piece: Int) = when (abs(piece)) {
     else -> ""
 }
 private fun QijianMatch.canSelect() = canResign() && turn == myStone
-internal fun QijianMatch.canResign() = result == null && connection.playable && !pending
+internal fun QijianMatch.canResign() = result == null && connection.playable && !pending &&
+    (football == null || football.phase == FootballPhase.CHOOSE)
 
 @Composable
 internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Unit, navigate: (QijianPage) -> Unit, resign: () -> Unit) {
@@ -98,6 +100,10 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
     if (match == null) {
         QHeading("暂无对局", "挑一款游戏，和好友或 AI 对战。")
         QButton("返回游戏", Modifier.fillMaxWidth()) { navigate(QijianPage.GAMES) }
+        return
+    }
+    if (match.football != null) {
+        FootballMatchPage(state, match, dispatch, navigate, resign)
         return
     }
     val result = match.result
@@ -392,6 +398,7 @@ private fun MatchBoard(
         BoardGame.TIC_TAC_TOE -> Triple(QBoardLight, Color(0xFFEFE4D2), Color(0xFF977E63))
         BoardGame.CONNECT_FOUR -> Triple(Color(0xFF426F82), Color(0xFF244657), Color(0xFF567A8D))
         BoardGame.XIANGQI -> Triple(Color(0xFFF3DEB7), Color(0xFFDBB982), Color(0xFF835F39))
+        BoardGame.FOOTBALL -> Triple(Color(0xFFE4EFDB), Color(0xFFD9E8CD), Color(0xFF1D4535))
     }
     val shape = RoundedCornerShape(18.dp)
     val latestTap by rememberUpdatedState(onTap)
@@ -419,6 +426,7 @@ private fun MatchBoard(
             BoardGame.TIC_TAC_TOE -> "三乘三棋盘"
             BoardGame.CONNECT_FOUR -> "七乘六棋盘"
             BoardGame.XIANGQI -> "九乘十棋盘"
+            BoardGame.FOOTBALL -> "七列五行球场"
         })
         append("，共 ${match.moveCount} 手")
         match.last?.let { append("，最近一手 ${game.moveLabel(it)}") }

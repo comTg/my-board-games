@@ -17,6 +17,7 @@ internal enum class AiDifficulty(val title: String) {
             BoardGame.TIC_TAC_TOE -> "会连三和挡三，但不计算整盘。"
             BoardGame.CONNECT_FOUR -> "会拦截连四，也会避开落子后送出的连四。"
             BoardGame.XIANGQI -> "会判断吃子、应将和眼前的交换。"
+            BoardGame.FOOTBALL -> "会防你眼前的射门，也会抢门前两列。"
         }
         HARD -> when (game) {
             BoardGame.GOMOKU -> "会算连续冲四，也会尝试提前拆掉你的杀法。"
@@ -24,6 +25,7 @@ internal enum class AiDifficulty(val title: String) {
             BoardGame.TIC_TAC_TOE -> "会算到终局；只要还能守和，就不会输。"
             BoardGame.CONNECT_FOUR -> "会提前布局多重威胁，并尝试算清短残局。"
             BoardGame.XIANGQI -> "会多算几步，并继续检查吃子和应将后的变化。"
+            BoardGame.FOOTBALL -> "会算两回合的球路，尽量不给你留空门。"
         }
     }
 }
@@ -53,6 +55,7 @@ internal object BoardAi {
             BoardGame.TIC_TAC_TOE -> TicTacToeAi.chooseMove(position, hard, checkCancelled)
             BoardGame.CONNECT_FOUR -> ConnectFourAi.chooseMove(position, hard, checkCancelled)
             BoardGame.XIANGQI -> XiangqiAi.chooseMove(position, hard, checkCancelled)
+            BoardGame.FOOTBALL -> null
         }
     }
 

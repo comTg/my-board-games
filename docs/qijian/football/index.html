@@ -1,0 +1,1015 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>棋间 · 指令足球 UI 原型</title>
+<style>
+/* ───────── 设计令牌（沿用已批准的视觉提案） ───────── */
+:root {
+  --paper: #f6f7f0; --s1: #ffffff; --s2: #eff3ea; --s3: #e4ebdf;
+  --ink: #1c2a23; --ink2: #3b4c43; --muted: #62736a;
+  --line: #e2e8de; --hair: rgba(28, 42, 35, .07);
+  --green: #1d4535; --green2: #2f6b52; --leaf: #e2ece0; --leaf2: #d3e3d3;
+  --ochre: #9b4a32; --ochre-soft: #f7ebe1; --gold: #c79a52; --on-green: #f6fbf5;
+  --e1: 0 1px 2px rgba(18, 38, 28, .05), 0 6px 18px -10px rgba(18, 38, 28, .16);
+  --e2: 0 2px 4px rgba(18, 38, 28, .06), 0 18px 36px -18px rgba(18, 38, 28, .26);
+  --e3: 0 26px 50px -22px rgba(16, 48, 34, .48);
+  --r-s: 10px; --r-m: 14px; --r-l: 20px; --r-xl: 26px;
+  --serif: 'Noto Serif CJK SC', 'Source Han Serif SC', 'Songti SC', 'SimSun', serif;
+  --sans: system-ui, 'PingFang SC', 'Microsoft YaHei', sans-serif;
+}
+.dark {
+  --paper: #0f1512; --s1: #18211c; --s2: #1e2923; --s3: #25332b;
+  --ink: #e9f0ea; --ink2: #c3d0c7; --muted: #8a9c91;
+  --line: #2a3730; --hair: rgba(255, 255, 255, .07);
+  --green: #7fcba6; --green2: #3e8c68; --leaf: #1d2e26; --leaf2: #24382e;
+  --ochre: #e08e72; --ochre-soft: #2a1f1b; --gold: #e0b872; --on-green: #08130e;
+  --e1: 0 1px 2px rgba(0, 0, 0, .35), 0 8px 20px -12px rgba(0, 0, 0, .7);
+  --e2: 0 2px 6px rgba(0, 0, 0, .4), 0 20px 40px -20px rgba(0, 0, 0, .8);
+  --e3: 0 26px 50px -22px rgba(0, 0, 0, .85);
+}
+*, *::before, *::after { box-sizing: border-box; }
+body { margin: 0; background: #e9ece2; color: #1c2a23; font: 15px/1.6 var(--sans); -webkit-font-smoothing: antialiased; }
+h1, h2, h3, h4, p, ul, ol { margin: 0; }
+ul, ol { padding: 0; list-style: none; }
+button { font: inherit; color: inherit; border: 0; background: none; padding: 0; cursor: pointer; text-align: inherit; }
+.page { max-width: 1180px; margin: 0 auto; padding: 56px 32px 96px; }
+.eyebrow { font-size: 11px; letter-spacing: .2em; font-weight: 700; color: var(--muted); }
+
+/* ───────── 文档版式 ───────── */
+.mast { max-width: 780px; margin-bottom: 56px; }
+.mast h1 { font-family: var(--serif); font-size: clamp(32px, 4.6vw, 50px); line-height: 1.12; letter-spacing: -.04em; margin: 14px 0 18px; }
+.mast p { color: #4a5b52; font-size: 16px; }
+.principles { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-top: 28px; }
+.principle { background: #f8f9f4; border-radius: 18px; padding: 18px 20px; box-shadow: 0 1px 2px rgba(18,38,28,.05), 0 8px 22px -16px rgba(18,38,28,.2); }
+.principle b { display: block; font-size: 15px; margin-bottom: 4px; }
+.principle span { color: #5d6e65; font-size: 13px; }
+section { margin-bottom: 64px; }
+.sec-head { display: flex; align-items: baseline; gap: 14px; margin-bottom: 22px; padding-bottom: 12px; border-bottom: 1px solid #d3dbd0; }
+.sec-head h2 { font-family: var(--serif); font-size: 26px; letter-spacing: -.02em; }
+.sec-head span { color: #62736a; font-size: 13px; }
+.stage { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 40px; align-items: start; }
+@media (max-width: 900px) { .stage { grid-template-columns: 1fr; } }
+.panel { background: #f8f9f4; border-radius: 20px; padding: 20px 22px; box-shadow: 0 1px 2px rgba(18,38,28,.05), 0 10px 26px -18px rgba(18,38,28,.25); }
+.panel + .panel { margin-top: 14px; }
+.panel h3 { font-size: 14px; margin-bottom: 12px; }
+.scenes { display: flex; flex-wrap: wrap; gap: 7px; }
+.scene { padding: 7px 12px; border-radius: 100px; background: #fff; font-size: 12.5px; font-weight: 650; color: #45564d; box-shadow: inset 0 0 0 1px #dfe6da; }
+.scene.on { background: var(--green); color: var(--on-green); box-shadow: none; }
+.scenenote { margin-top: 14px; padding: 12px 14px; border-radius: 14px; background: #eff3ea; }
+.scenenote b { display: block; font-size: 13.5px; margin-bottom: 3px; }
+.scenenote span { font-size: 12.5px; color: #55665d; }
+.toggles { display: flex; gap: 16px; margin-top: 14px; font-size: 12.5px; color: #45564d; }
+.toggles label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.measure { margin-top: 10px; font-size: 12px; color: #55665d; }
+.recap { font-size: 13.5px; color: #33443b; padding: 12px 14px; border-radius: 14px; background: #fff; box-shadow: inset 0 0 0 1px #e2e8de; min-height: 44px; }
+.order li { font-size: 12.5px; color: #55665d; padding: 7px 0; border-bottom: 1px dashed #d9e0d5; }
+.order li:last-child { border: 0; }
+.order b { color: #1c2a23; margin-right: 6px; }
+.notes { display: grid; gap: 6px; font-size: 12.5px; color: #55665d; }
+.notes li { padding-left: 14px; position: relative; }
+.notes li::before { content: ''; position: absolute; left: 2px; top: 8px; width: 4px; height: 4px; border-radius: 50%; background: #9fb0a3; }
+
+/* ───────── 手机外框 ───────── */
+.phone { width: 348px; border-radius: 38px; padding: 9px; background: #dfe5d8; box-shadow: 0 30px 70px -30px rgba(20, 45, 32, .45), 0 2px 6px rgba(20,45,32,.08); transition: width .25s ease; }
+.phone.narrow { width: 320px; }
+.screen { border-radius: 30px; overflow: hidden; background: var(--paper); color: var(--ink); height: 706px; display: flex; flex-direction: column; position: relative; }
+.statusbar { display: flex; justify-content: space-between; align-items: center; padding: 10px 22px 4px; font-size: 11.5px; font-weight: 650; color: var(--ink2); }
+.statusbar i { display: inline-block; width: 15px; height: 9px; border-radius: 2.5px; border: 1.4px solid currentColor; margin-left: 5px; opacity: .75; }
+.appbar { display: flex; align-items: center; justify-content: space-between; padding: 4px 10px; min-height: 46px; }
+.appbar h2 { font-size: 16px; font-weight: 700; }
+.ttl { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.iconbtn { width: 40px; height: 40px; border-radius: 13px; display: grid; place-items: center; color: var(--green); flex: none; }
+svg.ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+svg.ic.sm { width: 16px; height: 16px; }
+.view { flex: 1; min-height: 0; padding: 2px 12px 0; display: flex; flex-direction: column; gap: 9px; overflow: hidden auto; }
+.tag { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 100px; background: var(--leaf); color: var(--green); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.tag i { width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+
+/* ───────── 对局带：比分、身份、回合 ───────── */
+.band { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 16px; background: var(--s1); box-shadow: var(--e1); }
+.band .seat { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; position: relative; }
+.band .seat.peer { flex-direction: row-reverse; }
+.band .txt { min-width: 0; }
+.band .seat.peer .txt { text-align: right; }
+.band .seat b { display: block; font-size: 12px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.band .seat span { display: block; font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.band .mid { flex: none; min-width: 70px; text-align: center; }
+.band .mid b { display: block; font-family: var(--serif); font-size: 22px; line-height: 1.15; letter-spacing: .02em; }
+.band .mid span { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.cdpill { position: absolute; top: -16px; left: 26px; padding: 1px 7px; border-radius: 100px; background: var(--ochre); color: #fff; font-size: 9.5px; font-weight: 700; font-style: normal; white-space: nowrap; }
+.band .seat.peer .cdpill { left: auto; right: 26px; }
+.avatar { width: 30px; height: 30px; border-radius: 11px; display: grid; place-items: center; font-weight: 700; font-size: 13.5px; flex: none; background: var(--s3); color: var(--green); }
+.avatar.me { border-radius: 50%; background: var(--green); color: var(--on-green); }
+.avatar.peer { border-radius: 9px; background: var(--ochre); color: #fff; }
+.seat.on .avatar { box-shadow: 0 0 0 2px var(--gold); }
+.phone.narrow .band { padding: 6px 8px; gap: 6px; }
+.phone.narrow .band .seat b { font-size: 11.5px; }
+.phone.narrow .band .mid { min-width: 60px; }
+.phone.narrow .band .mid b { font-size: 20px; }
+.phone.narrow .avatar { width: 26px; height: 26px; font-size: 12px; }
+.phone.narrow .cdpill { left: 22px; }
+.phone.narrow .band .seat.peer .cdpill { left: auto; right: 22px; }
+.phone.narrow .ttl { gap: 6px; }
+.phone.narrow .tag { font-size: 10px; padding: 2px 7px; }
+
+/* ───────── 球场 ───────── */
+.pitchwrap { margin: 0 -4px; border-radius: 18px; overflow: hidden; box-shadow: var(--e2); background: #dcead1; }
+svg.pitch { display: block; width: 100%; height: auto; }
+svg.pitch text { font-family: var(--sans); }
+.pl { transition: transform 420ms cubic-bezier(.2, .8, .2, 1); }
+.hit { fill: #000; fill-opacity: 0; pointer-events: all; }
+.hit.on { cursor: pointer; }
+.hit:focus-visible { outline: none; stroke: var(--green); stroke-width: 2.2; }
+.hl-move { fill: rgba(29, 69, 53, .10); stroke: #1d4535; stroke-opacity: .55; stroke-width: 1.4; stroke-dasharray: 4 3; }
+.hl-guess { fill: rgba(155, 74, 50, .10); stroke: #9b4a32; stroke-opacity: .6; stroke-width: 1.4; stroke-dasharray: 4 3; }
+.hl-sel { fill: rgba(29, 69, 53, .28); stroke: #1d4535; stroke-width: 2.2; }
+.hl-sel.guess { fill: rgba(155, 74, 50, .28); stroke: #9b4a32; }
+.hl-goal { fill: rgba(199, 154, 82, .16); stroke: #c79a52; stroke-width: 1.5; stroke-dasharray: 4 3; }
+.hl-goal.sel { fill: rgba(199, 154, 82, .45); stroke: #9b4a32; stroke-width: 2.2; stroke-dasharray: none; }
+.hl-block { fill: rgba(155, 74, 50, .16); stroke: #9b4a32; stroke-width: 1.8; }
+.pth { fill: none; stroke: #c79a52; stroke-width: 2.6; stroke-linecap: round; stroke-dasharray: 6 4; }
+.pth.solid { stroke-dasharray: none; }
+.mv { fill: none; stroke-width: 2.2; stroke-linecap: round; stroke-dasharray: 2 4; }
+.dirs { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
+.dirs b { color: var(--ink2); font-weight: 700; }
+.goalbar { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.goalbar button { height: 36px; border-radius: 12px; background: var(--s1); box-shadow: var(--e1); font-size: 12.5px; font-weight: 700; color: var(--ink2); }
+.goalbar button.on { background: var(--leaf); color: var(--green); box-shadow: 0 0 0 1.4px var(--green2); }
+.hint { display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: 13px; background: var(--s2); font-size: 12.5px; color: var(--ink2); min-height: 38px; }
+.hint .ph { flex: none; padding: 2px 8px; border-radius: 100px; background: var(--green); color: var(--on-green); font-size: 11px; font-weight: 700; white-space: nowrap; }
+.hint.warn { background: var(--ochre-soft); }
+.hint.warn span { color: var(--ochre); }
+.hint.warn .ph { background: var(--ochre); }
+
+/* ───────── 竖向球场（对比用）：球场吃掉剩余高度，底部收紧 ───────── */
+.phone.vert .view { gap: 6px; }
+.phone.vert .dirs { font-size: 10.5px; }
+.phone.vert .pitchwrap { flex: 1; min-height: 0; display: flex; }
+.phone.vert svg.pitch { width: 100%; height: 100%; }
+.phone.vert .cmd { height: 46px; }
+.phone.vert .btn { height: 44px; }
+.phone.vert .btn-row { margin-bottom: 10px; }
+.phone.vert .hint { min-height: 34px; padding: 7px 11px; }
+
+/* ───────── 指令区 ───────── */
+.cmds { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+.cmd { height: 54px; border-radius: 15px; background: var(--s1); box-shadow: var(--e1); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px; font-weight: 700; font-size: 14px; color: var(--ink); }
+.cmd small { font-size: 10.5px; font-weight: 600; color: var(--muted); }
+.cmd.on { background: linear-gradient(180deg, var(--leaf), var(--s1)); box-shadow: 0 0 0 1.6px var(--green2), var(--e1); color: var(--green); }
+.cmd.off { color: var(--muted); background: var(--s2); box-shadow: none; }
+.cmd.off small { color: var(--muted); }
+.duo { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
+.duo .card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 9px 11px; border-radius: 15px; background: var(--s1); box-shadow: var(--e1); }
+.duo .card b { font-size: 13px; }
+.duo .card span { font-size: 11px; color: var(--muted); }
+.duo .card em { font-style: normal; font-size: 13px; font-weight: 700; color: var(--green); }
+.duo .card.peer em { color: var(--ochre); }
+.steps { display: flex; gap: 6px; font-size: 11px; color: var(--muted); }
+.steps span { padding: 2px 8px; border-radius: 100px; background: var(--s2); }
+.steps span.on { background: var(--green); color: var(--on-green); font-weight: 700; }
+.btn { height: 48px; border-radius: 15px; display: flex; align-items: center; justify-content: center; gap: 7px; font-weight: 700; font-size: 14.5px; }
+.btn.primary { background: linear-gradient(180deg, var(--green2), var(--green)); color: var(--on-green); box-shadow: 0 12px 22px -14px rgba(29,69,53,.9); }
+.btn.ghost { color: var(--green); background: transparent; }
+.btn.outline { color: var(--green); box-shadow: inset 0 0 0 1.4px var(--line); background: var(--s1); }
+.btn.dim { opacity: .45; }
+.btn-row { display: flex; gap: 9px; margin-top: auto; margin-bottom: 14px; }
+.btn-row .btn { flex: 1; }
+.btn-row .btn.wide { flex: 1.7; }
+
+/* ───────── 浮层 ───────── */
+.veil { position: absolute; inset: 0; background: rgba(246, 247, 240, .88); display: grid; place-items: center; padding: 22px; z-index: 5; }
+.dark .veil { background: rgba(15, 21, 18, .88); }
+.sheet { width: 100%; background: var(--s1); border-radius: 22px; padding: 18px; box-shadow: var(--e2); }
+.sheet h4 { font-size: 16px; margin-bottom: 6px; }
+.sheet p { font-size: 12.5px; color: var(--muted); }
+.sheet .btn-row { margin: 16px 0 0; }
+.result { border-radius: var(--r-xl); padding: 16px 18px; color: #f6fbf5; background: linear-gradient(140deg, #163a2c, #2c6549); box-shadow: var(--e3); position: relative; overflow: hidden; }
+.result::after { content: ''; position: absolute; right: -30px; top: -30px; width: 140px; height: 140px; border-radius: 50%; background: radial-gradient(circle, rgba(224,184,114,.42), transparent 65%); }
+.result .eyebrow { color: #e9cf9e; }
+.result h3 { font-family: var(--serif); font-size: 28px; line-height: 1.15; margin: 4px 0 2px; }
+.result p { font-size: 12.5px; color: #d6e6d8; }
+.stats { display: flex; gap: 8px; margin-top: 12px; position: relative; }
+.stat { flex: 1; padding: 8px 10px; border-radius: 13px; background: rgba(255,255,255,.12); font-size: 11.5px; }
+.stat b { display: block; font-size: 14px; }
+.stat.win b { color: #f3d69c; }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="m14.5 5.5-6.5 6.5 6.5 6.5"/></symbol>
+  <symbol id="i-next" viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></symbol>
+  <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5.5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="18.5" cy="12" r="1.3" fill="currentColor"/></symbol>
+  <symbol id="i-flag" viewBox="0 0 24 24"><path d="M5.5 21V4m0 2c4.5-5.5 8.5 3.5 13-1.5v9.5c-4.5 5-8.5-4-13 1.5"/></symbol>
+  <symbol id="i-cpu" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="3"/><path d="M10 3v3M14 3v3M10 18v3M14 18v3M3 10h3M3 14h3M18 10h3M18 14h3"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="m10 13.5 4-4m-5.5 4.5-1 1a3.6 3.6 0 0 0 5.1 5.1l3.6-3.6a3.6 3.6 0 0 0 0-5.1m0-1 1-1a3.6 3.6 0 0 0-5.1-5.1L8.4 8.4a3.6 3.6 0 0 0 0 5.1"/></symbol>
+</svg>
+
+<div class="page">
+  <header class="mast">
+    <span class="eyebrow">棋间 · 指令足球 UI 原型</span>
+    <h1>同时出招的一回合，<br>怎么在手机上讲清楚。</h1>
+    <p>玩法来自 <b>docs/qijian/instruction-football.md</b>：7×5 球场、每人一名球员、双方同时选指令后一起揭晓。原型只做对局界面，重点验证「选指令 → 预览 → 锁定 → 揭晓」这条主线，以及持球与防守两套指令的差别。</p>
+    <div class="principles">
+      <div class="principle"><b>预览只显示我的选择</b><span>合法格、目标格和虚线球路都只画自己的指令，揭晓前不暗示对方。</span></div>
+      <div class="principle"><b>身份不靠颜色</b><span>我方是圆形「我」，对方是方形「友 / AI」；持球人带球并标出进攻方向。</span></div>
+      <div class="principle"><b>揭晓按因果分步</b><span>移动 → 抢断 → 射门依次演示，每步一句话；动画可跳过，不影响结算。</span></div>
+    </div>
+  </header>
+
+  <section>
+    <div class="sec-head"><h2>交互原型</h2><span>点场景切换局面；右侧可切竖向球场、深色与窄屏。原型离线运行，刷新即重置。</span></div>
+    <div class="stage">
+      <div class="phone" id="phone">
+        <div class="screen">
+          <div class="statusbar"><span>9:41</span><span>5G<i></i></span></div>
+          <div class="appbar">
+            <button class="iconbtn" id="btnBack" aria-label="返回"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button>
+            <div class="ttl"><h2>指令足球</h2><span class="tag" id="modeTag"><i></i></span></div>
+            <button class="iconbtn" id="btnMore" aria-label="更多"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
+          </div>
+          <div class="view">
+            <div class="band" id="band"></div>
+            <div class="pitchwrap"><svg class="pitch" id="pitch" role="group" aria-label="球场：7 列 A 到 G，5 行 1 到 5，两端各三格球门"></svg></div>
+            <div class="dirs"><span id="dirMe"></span><span id="dirOpp"></span></div>
+            <div class="goalbar" id="goalbar" hidden></div>
+            <div class="hint" id="hint"></div>
+            <div id="cmdzone"></div>
+            <div class="btn-row" id="actrow"></div>
+          </div>
+          <div id="overlay"></div>
+        </div>
+      </div>
+
+      <div class="side">
+        <div class="panel">
+          <h3>场景</h3>
+          <div class="scenes" id="scenes"></div>
+          <div class="scenenote"><b id="scTitle"></b><span id="scNote"></span></div>
+          <div class="toggles">
+            <label><input type="checkbox" id="tgVert"> 竖向球场</label>
+            <label><input type="checkbox" id="tgDark"> 深色模式</label>
+            <label><input type="checkbox" id="tgNarrow"> 窄屏 320</label>
+          </div>
+          <p class="measure" id="measure"></p>
+        </div>
+        <div class="panel">
+          <h3>最近一轮（文本回看）</h3>
+          <p class="recap" id="recap"></p>
+          <h3 style="margin-top:16px">结算顺序</h3>
+          <ul class="order">
+            <li><b>移动</b>同时结算：抢同一格、互换起点、对方没让开，都留在原地。</li>
+            <li><b>抢断</b>比较指定格与球的实际落点；落空或被护球挡住，下一回合不能抢断。</li>
+            <li><b>射门</b>沿预览的同一串球路走；被防守人落点或封堵格拦下就换球权。</li>
+          </ul>
+        </div>
+        <div class="panel">
+          <h3>无障碍与窄屏</h3>
+          <ul class="notes">
+            <li>每个格子和门格都有读屏名称，例如「F3 · 我方持球」「G2 · 可带球」；可用 Tab 与回车操作。</li>
+            <li>窄屏球门分段过小时，用球场下的三个门格按钮选同一个目标（横向是上角 / 中路 / 下角，竖向是左角 / 中路 / 右角）。</li>
+            <li>无效指令不静默：点灰掉的按钮会说明原因，例如「进入对方门前两列才能射门」。</li>
+            <li>返回不判负；认输需要二次确认；断线不自动判胜负。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+</div>
+
+<script>
+/* ───────── 球场几何 ───────── */
+/* 逻辑坐标永远是 7 列（进攻方向）× 5 行；竖向只把渲染转置，我方改为向上攻。 */
+const COLS = 7, ROWS = 5, CELL = 40, GW = 30, GL = 16, GT = 14, PAD = 6;
+const VGL = 16, VGT = 46, VGB = 34, VGW = 30;   /* 竖向：左侧字母栏、顶部数字与门条、底部门条 */
+const DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+const GOAL_ROWS = [1, 2, 3];
+const RNH = ['上角', '中路', '下角'], RNV = ['左角', '中路', '右角'];
+let RN = RNH;
+const DIR = { me: 1, opp: -1 };
+const OTHER = { me: 'opp', opp: 'me' };
+const inF = (c, r) => c >= 0 && c < COLS && r >= 0 && r < ROWS;
+const same = (a, b) => !!a && !!b && a.c === b.c && a.r === b.r;
+const cn = p => 'ABCDEFG'[p.c] + (p.r + 1);
+const adj = p => DIRS.map(([dc, dr]) => ({ c: p.c + dc, r: p.r + dr })).filter(q => inF(q.c, q.r));
+const zone = d => d > 0 ? [COLS - 2, COLS - 1] : [0, 1];
+const inZone = (p, d) => zone(d).includes(p.c);
+
+let VERT = false;
+const GEO = { x0: 0, y0: 0, vw: 0, vh: 0 };
+function setGeo(vert) {
+  VERT = vert;
+  RN = vert ? RNV : RNH;
+  if (vert) Object.assign(GEO, { x0: VGL, y0: VGT, vw: VGL + ROWS * CELL + PAD, vh: VGT + COLS * CELL + VGB });
+  else Object.assign(GEO, { x0: GL + GW, y0: GT, vw: GL + GW + COLS * CELL + GW + PAD, vh: GT + ROWS * CELL + PAD });
+}
+/* 逻辑格 → 屏幕左上角 */
+const cellXY = p => VERT ? { x: GEO.x0 + p.r * CELL, y: GEO.y0 + (COLS - 1 - p.c) * CELL } : { x: GEO.x0 + p.c * CELL, y: GEO.y0 + p.r * CELL };
+const ctr = p => { const q = cellXY(p); return { x: q.x + CELL / 2, y: q.y + CELL / 2 }; };
+/* 门格：我方进攻的门在右（竖向在上），对方进攻的门在左（竖向在下） */
+function goalRect(row, side) {
+  if (!VERT) return { x: side === 'me' ? GEO.x0 + COLS * CELL + 2 : GL + 2, y: GEO.y0 + row * CELL + 3, w: GW - 4, h: CELL - 6 };
+  return { x: GEO.x0 + row * CELL + 3, y: side === 'me' ? GEO.y0 - VGW - 2 : GEO.y0 + COLS * CELL + 2, w: CELL - 6, h: VGW - 4 };
+}
+const goalCtr = (row, side) => { const g = goalRect(row, side); return { x: g.x + g.w / 2, y: g.y + g.h / 2 }; };
+/* 路径点 → 屏幕坐标；带 goal 标记的点落在门格中心 */
+const ptPx = p => p.goal ? goalCtr(p.r, p.goal) : ctr(p);
+
+/* ───────── 原型级规则核心（仅供原型，真实规则模块另立项） ───────── */
+function shotPath(p, row, d) {
+  const cells = [];
+  let c = p.c, r = p.r;
+  const line = d > 0 ? COLS - 1 : 0, second = d > 0 ? COLS - 2 : 1;
+  if (c === second) { c = line; if (r !== row) r += Math.sign(row - r); cells.push({ c, r }); }
+  while (r !== row) { r += Math.sign(row - r); cells.push({ c, r }); }
+  return { cells, goal: { c: d > 0 ? COLS : -1, r: row } };
+}
+
+function legal(side, S) {
+  const p = S[side], d = DIR[side];
+  if (S.ball === side) {
+    const z = inZone(p, d);
+    return { move: adj(p), guard: true, shoot: z ? GOAL_ROWS.slice() : null, why: { shoot: z ? '' : '进入对方门前两列才能射门' } };
+  }
+  const cd = S.cd[side];
+  return { move: adj(p), tackle: cd ? null : adj(p), block: adj(p), why: { tackle: cd ? '上一回合抢断落空，本回合只能补位或封堵' : '' } };
+}
+
+function resolve(S, myCmd, oppCmd) {
+  const cmd = { me: myCmd, opp: oppCmd };
+  const h = S.ball, d = OTHER[h], hc = cmd[h], dc = cmd[d];
+  const h0 = S[h], d0 = S[d];
+  const hd = hc.type === 'move' ? hc.cell : h0, dd = dc.type === 'move' ? dc.cell : d0;
+  let nh = hd, nd = dd;
+  if (same(hd, dd)) { nh = h0; nd = d0; }
+  else if (same(hd, d0) && same(dd, h0)) { nh = h0; nd = d0; }
+  else {
+    if (same(hd, d0) && same(dd, d0)) nh = h0;
+    if (same(dd, h0) && same(hd, h0)) nd = d0;
+  }
+  const pos = { me: h === 'me' ? nh : nd, opp: h === 'me' ? nd : nh };
+  const steps = [];
+  const mv = side => {
+    const from = S[side], to = pos[side];
+    return same(from, to) ? `${who(side)}留在 ${cn(from)}` : `${who(side)}${side === h ? '带球' : '补位'}到 ${cn(to)}`;
+  };
+  steps.push({ kind: 'move', h, d, pos, block: dc.type === 'block' ? dc.cell : null, text: `① 移动：${mv(h)}；${mv(d)}。` });
+
+  let tackled = false;
+  const cdNext = { me: false, opp: false };
+  if (dc.type === 'tackle') {
+    const hit = same(dc.cell, nh) && hc.type !== 'guard';
+    if (hit) tackled = true; else cdNext[d] = true;
+    steps.push({ kind: 'tackle', d, cell: dc.cell, hit, text: `② 抢断：${who(d)}抢 ${cn(dc.cell)}，${hit ? '命中，球权易手' : '落空，下回合不能抢断'}。` });
+  }
+
+  let goal = false, intercept = null, path = null, cancelled = false;
+  if (hc.type === 'shoot') {
+    if (tackled) {
+      cancelled = true;
+      steps.push({ kind: 'shot', h, cancelled: true, text: '③ 射门：起脚前被抢断，这一脚取消。' });
+    } else {
+      path = shotPath(nh, hc.row, DIR[h]);
+      intercept = path.cells.find(c => same(c, nd) || (dc.type === 'block' && same(c, dc.cell))) || null;
+      goal = !intercept;
+      const walk = [cn(nh), ...path.cells.map(cn)];
+      const cut = intercept ? walk.slice(0, walk.indexOf(cn(intercept)) + 1) : walk.concat('入门');
+      steps.push({ kind: 'shot', h, path, intercept, goal, text: `③ 射门：${cut.join(' → ')}，${goal ? '进球' : '被拦下，球权易手'}。` });
+    }
+  }
+
+  const N = { me: { ...S.me }, opp: { ...S.opp }, ball: S.ball, score: { ...S.score }, turn: S.turn, cd: cdNext, mode: S.mode };
+  N[h] = nh; N[d] = nd;
+  if (tackled || intercept) N.ball = d;
+  if (goal) N.score[h]++;
+  let over = null, banner = null;
+  if (N.score[h] >= 3) over = { result: h === 'me' ? 'win' : 'lose', reason: '先得 3 球' };
+  else if (S.turn >= 24) {
+    over = N.score.me === N.score.opp
+      ? { result: 'draw', reason: '第 24 回合结束，同分平局' }
+      : { result: N.score.me > N.score.opp ? 'win' : 'lose', reason: '第 24 回合结束，比分领先' };
+  } else {
+    if (goal) {
+      N.ball = d; N[d] = { c: 3, r: 2 }; N[h] = { c: DIR[d] > 0 ? COLS - 2 : 1, r: 2 };
+      N.cd = { me: false, opp: false };
+      banner = `进球！由${who(d)}开球`;
+    }
+    N.turn = S.turn + 1;
+  }
+
+  const part = side => {
+    const c = cmd[side], w = who(side);
+    if (c.type === 'move') {
+      const verb = side === h ? '带球' : '补位';
+      return same(S[side], pos[side]) ? `${w}想${verb}到 ${cn(c.cell)}，留在 ${cn(S[side])}` : `${w}${verb}到 ${cn(pos[side])}`;
+    }
+    if (c.type === 'guard') return `${w}护球`;
+    if (c.type === 'shoot') return `${w}射门（${RN[c.row - 1]}）`;
+    if (c.type === 'tackle') return `${w}抢断 ${cn(c.cell)}`;
+    return `${w}封堵 ${cn(c.cell)}`;
+  };
+  let tail = '';
+  const tk = steps.find(s => s.kind === 'tackle');
+  if (tk) tail += tk.hit ? '抢断成功，球权易手。' : '抢断落空，下回合不能抢断。';
+  if (intercept) tail += '球路被拦下，球权易手。';
+  if (goal) tail += `进球！比分 ${N.score.me} : ${N.score.opp}。`;
+  if (over) tail += `${over.reason}。`;
+  const recap = `${part('me')}；${part('opp')}。${tail}`;
+
+  return { steps, N, pos, over, banner, goal, tackled, intercept, path, h, d, recap };
+}
+
+/* ───────── 状态 ───────── */
+const base = o => Object.assign({
+  me: { c: 3, r: 2 }, opp: { c: 5, r: 2 }, ball: 'me', score: { me: 0, opp: 0 }, turn: 1,
+  cd: { me: false, opp: false }, mode: 'friend', level: '普通',
+  phase: 'choose', myType: null, myCmd: null, oppCmd: null, oppLocked: false, hold: false,
+  why: null, net: null, over: null, banner: null, recap: '', reveal: null, pendingOut: null, skip: false,
+}, o);
+
+const SCENES = [
+  { id: 'kickoff', title: '开球 · 我方持球', note: '持球人站在 D3，防守人在前方两格 F3。底部按持球状态给带球 / 护球 / 射门三个指令。',
+    make: () => base({}), opp: { type: 'move', cell: { c: 6, r: 2 } } },
+  { id: 'shoot', title: '门前 · 射门预览', note: '文档里的门前例子：你在 F3 持球，好友在 F4。射上角的球路经过 G2；好友抢 F3 会直接断掉这一脚，护球则让抢断落空。',
+    make: () => base({ me: { c: 5, r: 2 }, opp: { c: 5, r: 3 }, turn: 9, score: { me: 1, opp: 1 } }), opp: { type: 'tackle', cell: { c: 5, r: 2 } } },
+  { id: 'defend', title: '防守 · 抢断与封堵', note: '你防守时给补位 / 抢断 / 封堵。对方会带球到 C3：抢 C3 能断下，补位 C3 会两人相撞都留在原地，封堵只挡球路、挡不住带球。',
+    make: () => base({ me: { c: 1, r: 2 }, opp: { c: 3, r: 2 }, ball: 'opp', turn: 6, score: { me: 0, opp: 1 }, mode: 'ai' }), opp: { type: 'move', cell: { c: 2, r: 2 } } },
+  { id: 'cooldown', title: '抢断冷却', note: '上一回合抢断落空，本回合只能补位或封堵。按钮变灰但仍可点，点它会说明原因；冷却只持续一回合，并向双方显示。',
+    make: () => base({ me: { c: 1, r: 2 }, opp: { c: 3, r: 2 }, ball: 'opp', turn: 7, score: { me: 0, opp: 1 }, cd: { me: true, opp: false } }), opp: { type: 'move', cell: { c: 2, r: 2 } } },
+  { id: 'range', title: '射程外 · 射门禁用', note: '不在对方门前两列时射门不可用，点按钮会说明原因。球场两端的虚线区就是射程。',
+    make: () => base({ me: { c: 2, r: 2 }, opp: { c: 4, r: 2 }, turn: 4 }), opp: { type: 'move', cell: { c: 5, r: 2 } } },
+  { id: 'locked', title: '已锁定，等对方', note: '锁定后保留自己的预览，只显示对方是否锁定，不泄露对方指令。点「让对方锁定」继续。',
+    make: () => base({ me: { c: 5, r: 2 }, opp: { c: 5, r: 3 }, turn: 9, score: { me: 1, opp: 1 }, phase: 'locked', myType: 'shoot', myCmd: { type: 'shoot', row: 1 }, hold: true }), opp: { type: 'tackle', cell: { c: 5, r: 2 } } },
+  { id: 'reveal', title: '揭晓回放', note: '双方指令同时出现，再按 移动 → 抢断 → 射门 逐步演示并配一句话结果；可跳过，跳过不改变结算。',
+    make: () => base({ me: { c: 5, r: 2 }, opp: { c: 5, r: 3 }, turn: 9, score: { me: 1, opp: 1 }, phase: 'locked', myType: 'shoot', myCmd: { type: 'shoot', row: 1 } }), opp: { type: 'tackle', cell: { c: 5, r: 2 } } },
+  { id: 'goal', title: '进球 · 重新开球', note: '球路没人拦就进球。进球后由丢球方开球，双方回到开球站位并清空抢断冷却。',
+    make: () => base({ me: { c: 5, r: 2 }, opp: { c: 4, r: 1 }, turn: 11, score: { me: 1, opp: 2 }, phase: 'locked', myType: 'shoot', myCmd: { type: 'shoot', row: 3 } }), opp: { type: 'move', cell: { c: 4, r: 2 } } },
+  { id: 'final', title: '终场结算', note: '先得 3 球即胜；未到 3 球则第 24 回合结算后比分高者胜，同分平局。结算显示终场比分与简短原因。',
+    make: () => base({ turn: 18, score: { me: 3, opp: 1 }, phase: 'over', over: { result: 'win', reason: '先得 3 球' } }) },
+  { id: 'reconnect', title: '重连中', note: '重连时保留最后一轮确认的球场和比分，操作不可用；恢复后从已确认回合继续，不重复播已结算的进球。',
+    make: () => base({ me: { c: 5, r: 2 }, opp: { c: 5, r: 3 }, turn: 9, score: { me: 1, opp: 1 }, phase: 'locked', myType: 'shoot', myCmd: { type: 'shoot', row: 1 }, hold: true, net: 'reconnect' }), opp: { type: 'tackle', cell: { c: 5, r: 2 } } },
+  { id: 'resign', title: '认输确认', note: '主动认输需要二次确认；返回和断线都不判负。',
+    make: () => base({ turn: 12, score: { me: 0, opp: 2 }, net: 'resign' }) },
+];
+
+let S = base({}), V = { me: { c: 3, r: 2 }, opp: { c: 5, r: 2 }, ball: null, ballL: null };
+let SCENE = SCENES[0], TOKEN = 0;
+const PENDING = [];
+const $ = id => document.getElementById(id);
+
+function who(side) { return side === 'me' ? '你' : (S.mode === 'ai' ? 'AI' : '好友'); }
+function ballAt(p) { return { c: p.c, r: p.r }; }
+function cmdLabel(c) {
+  if (!c) return '';
+  if (c.type === 'move') return `${S.ball === 'me' ? '带球' : '补位'} · ${cn(c.cell)}`;
+  if (c.type === 'guard') return '护球';
+  if (c.type === 'shoot') return `射门 · ${RN[c.row - 1]}`;
+  if (c.type === 'tackle') return `抢断 · ${cn(c.cell)}`;
+  return `封堵 · ${cn(c.cell)}`;
+}
+const CMD_NAME = { move: S => S.ball === 'me' ? '带球' : '补位', guard: () => '护球', shoot: () => '射门', tackle: () => '抢断', block: () => '封堵' };
+
+/* ───────── 球场搭建（切换朝向时重建，之后只更新图层） ───────── */
+function buildPitch() {
+  const { x0, y0 } = GEO;
+  const gw = (VERT ? ROWS : COLS) * CELL, gh = (VERT ? COLS : ROWS) * CELL;
+  let s = `<defs>
+    <marker id="arr" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#c79a52"/></marker>
+    <marker id="arrG" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#1d4535"/></marker>
+    <marker id="arrO" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 1 L9 5 L0 9 z" fill="#9b4a32"/></marker>
+  </defs>`;
+  s += `<rect x="${x0}" y="${y0}" width="${gw}" height="${gh}" rx="10" fill="#e4efdb"/>`;
+  for (let c = 0; c < COLS; c++) if (c % 2) {
+    const q = cellXY({ c, r: 0 });
+    s += VERT ? `<rect x="${x0}" y="${q.y}" width="${gw}" height="${CELL}" fill="#d9e8cd"/>`
+      : `<rect x="${q.x}" y="${y0}" width="${CELL}" height="${gh}" fill="#d9e8cd"/>`;
+  }
+  for (let i = 1; i < (VERT ? ROWS : COLS); i++) s += `<path d="M${x0 + i * CELL} ${y0} V${y0 + gh}" stroke="#1d4535" stroke-opacity=".08"/>`;
+  for (let i = 1; i < (VERT ? COLS : ROWS); i++) s += `<path d="M${x0} ${y0 + i * CELL} H${x0 + gw}" stroke="#1d4535" stroke-opacity=".08"/>`;
+  for (const d of [1, -1]) {
+    const q = cellXY({ c: zone(d)[0], r: 0 });
+    const zx = VERT ? x0 + 3 : q.x + 3, zy = VERT ? q.y + 3 : y0 + 3;
+    const zw = VERT ? gw - 6 : 2 * CELL - 6, zh = VERT ? 2 * CELL - 6 : gh - 6;
+    s += `<rect x="${zx}" y="${zy}" width="${zw}" height="${zh}" rx="9" fill="#1d4535" fill-opacity=".035" stroke="#1d4535" stroke-opacity=".3" stroke-dasharray="4 3"/>`;
+    const ly = VERT ? (d > 0 ? zy + zh - 6 : zy + 13) : y0 + gh - 8;
+    const lx = VERT ? x0 + gw / 2 : q.x + CELL;
+    s += `<text x="${lx}" y="${ly}" text-anchor="middle" font-size="9" fill="#1d4535" fill-opacity=".6">射门区</text>`;
+  }
+  s += VERT
+    ? `<path d="M${x0} ${y0 + 3.5 * CELL} H${x0 + gw}" stroke="#fff" stroke-opacity=".75" stroke-width="1.6"/>`
+    : `<path d="M${x0 + 3.5 * CELL} ${y0} V${y0 + gh}" stroke="#fff" stroke-opacity=".75" stroke-width="1.6"/>`;
+  s += `<circle cx="${x0 + gw / 2}" cy="${y0 + gh / 2}" r="20" fill="none" stroke="#fff" stroke-opacity=".75" stroke-width="1.6"/>`;
+  s += `<rect x="${x0}" y="${y0}" width="${gw}" height="${gh}" rx="10" fill="none" stroke="#1d4535" stroke-opacity=".2"/>`;
+  for (const side of ['me', 'opp']) for (const r of GOAL_ROWS) {
+    const g = goalRect(r, side);
+    s += `<rect x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="7" fill="#f7f9f3" stroke="#1d4535" stroke-opacity=".32"/>`;
+    for (let k = 1; k < 4; k++) s += VERT
+      ? `<path d="M${g.x + k * g.w / 4} ${g.y + 2} V${g.y + g.h - 2}" stroke="#1d4535" stroke-opacity=".1"/>`
+      : `<path d="M${g.x + 2} ${g.y + k * g.h / 4} H${g.x + g.w - 2}" stroke="#1d4535" stroke-opacity=".1"/>`;
+    s += `<text x="${g.x + g.w / 2}" y="${g.y + g.h / 2 + 3.5}" text-anchor="middle" font-size="10" font-weight="700" fill="#3b4c43">${RN[r - 1]}</text>`;
+  }
+  if (VERT) {
+    for (let r = 0; r < ROWS; r++) s += `<text x="${x0 + (r + .5) * CELL}" y="10.5" text-anchor="middle" font-size="10" fill="#62736a">${r + 1}</text>`;
+    for (let c = 0; c < COLS; c++) s += `<text x="8.5" y="${y0 + (COLS - 1 - c + .5) * CELL + 3.5}" text-anchor="middle" font-size="10" fill="#62736a">${'ABCDEFG'[c]}</text>`;
+  } else {
+    for (let c = 0; c < COLS; c++) s += `<text x="${x0 + (c + .5) * CELL}" y="10.5" text-anchor="middle" font-size="10" fill="#62736a">${'ABCDEFG'[c]}</text>`;
+    for (let r = 0; r < ROWS; r++) s += `<text x="8.5" y="${y0 + (r + .5) * CELL + 3.5}" text-anchor="middle" font-size="10" fill="#62736a">${r + 1}</text>`;
+  }
+  s += `<g id="gHL"></g><g id="gPath"></g><g id="gHits">`;
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) {
+    const q = cellXY({ c, r });
+    s += `<rect class="hit" data-c="${c}" data-r="${r}" x="${q.x}" y="${q.y}" width="${CELL}" height="${CELL}" rx="8"/>`;
+  }
+  for (const side of ['me', 'opp']) for (const r of GOAL_ROWS) {
+    const g = goalRect(r, side);
+    s += `<rect class="hit" data-goal="${r}" data-side="${side}" x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="7"/>`;
+  }
+  s += `</g>`;
+  s += `<g id="gBall"><circle r="6.2" fill="#fff" stroke="#1c2a23" stroke-width="1.6"/><circle r="1.8" fill="#1c2a23"/></g>`;
+  s += `<g id="gMe" class="pl"><circle r="14" fill="#1d4535"/><text y="4.5" text-anchor="middle" font-size="12" font-weight="700" fill="#f6fbf5">我</text></g>`;
+  s += `<g id="gOpp" class="pl"><rect x="-14" y="-14" width="28" height="28" rx="8" fill="#9b4a32"/><text y="4.5" text-anchor="middle" font-size="12" font-weight="700" fill="#fff">友</text></g>`;
+  const svg = $('pitch');
+  svg.setAttribute('viewBox', `0 0 ${GEO.vw} ${GEO.vh}`);
+  svg.setAttribute('aria-label', VERT
+    ? '球场：5 列 1 到 5，7 行 A 到 G，我方向上进攻，上下各三格球门'
+    : '球场：7 列 A 到 G，5 行 1 到 5，两端各三格球门');
+  svg.innerHTML = s;
+}
+
+function wirePitch() {
+  const svg = $('pitch');
+  svg.addEventListener('click', e => { const t = e.target.closest('.hit'); if (t) onHit(t); });
+  svg.addEventListener('keydown', e => {
+    const t = e.target.closest('.hit');
+    if (t && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onHit(t); }
+  });
+}
+
+/* ───────── 交互 ───────── */
+function pickable() {
+  if (S.phase !== 'choose' || !S.myType) return { cells: [], goals: [] };
+  const L = legal('me', S);
+  if (S.myType === 'shoot') return { cells: [], goals: L.shoot || [] };
+  if (S.myType === 'guard') return { cells: [], goals: [] };
+  return { cells: L[S.myType] || [], goals: [] };
+}
+
+function onHit(t) {
+  if (S.phase !== 'choose') return;
+  if (!S.myType) { S.why = '先选指令，再选目标'; return render(); }
+  if (t.dataset.goal) {
+    if (S.myType !== 'shoot') { S.why = '只有射门才选门格'; return render(); }
+    if (t.dataset.side !== 'me') { S.why = '这是对方的球门'; return render(); }
+    S.myCmd = { type: 'shoot', row: +t.dataset.goal };
+  } else {
+    const p = { c: +t.dataset.c, r: +t.dataset.r };
+    if (S.myType === 'guard' || S.myType === 'shoot') { S.why = S.myType === 'shoot' ? '射门要点门格，或用下方上角 / 中路 / 下角' : '护球不需要选格'; return render(); }
+    const ok = pickable().cells.some(q => same(q, p));
+    if (!ok) { S.why = `${cn(p)} 不是可用的相邻格`; return render(); }
+    S.myCmd = { type: S.myType, cell: p };
+  }
+  S.why = null;
+  render();
+}
+
+function pickType(type) {
+  if (S.phase !== 'choose') return;
+  const L = legal('me', S);
+  if (L[type] === null || (type === 'shoot' && !L.shoot)) { S.why = L.why[type]; S.myType = null; S.myCmd = null; return render(); }
+  S.why = null;
+  if (S.myType === type) { S.myType = null; S.myCmd = null; return render(); }
+  S.myType = type;
+  S.myCmd = type === 'guard' ? { type: 'guard' } : null;
+  render();
+}
+
+function heuristic(side) {
+  const L = legal(side, S);
+  if (S.ball === side) {
+    if (L.shoot && Math.random() < .6) return { type: 'shoot', row: L.shoot[Math.floor(Math.random() * L.shoot.length)] };
+    if (Math.random() < .25) return { type: 'guard' };
+    const fwd = L.move.filter(p => (p.c - S[side].c) * DIR[side] > 0);
+    const pool = fwd.length ? fwd : L.move;
+    return { type: 'move', cell: pool[Math.floor(Math.random() * pool.length)] };
+  }
+  const opts = [{ type: 'move', cell: L.move[Math.floor(Math.random() * L.move.length)] }, { type: 'block', cell: L.block[Math.floor(Math.random() * L.block.length)] }];
+  if (L.tackle) opts.push({ type: 'tackle', cell: L.tackle[Math.floor(Math.random() * L.tackle.length)] });
+  return opts[Math.floor(Math.random() * opts.length)];
+}
+
+function pickOpp() {
+  const want = SCENE.opp, L = legal('opp', S);
+  const ok = c => {
+    if (!c) return false;
+    if (c.type === 'move') return L.move.some(p => same(p, c.cell));
+    if (c.type === 'tackle') return !!L.tackle && L.tackle.some(p => same(p, c.cell));
+    if (c.type === 'block') return L.block.some(p => same(p, c.cell));
+    if (c.type === 'guard') return S.ball === 'opp';
+    if (c.type === 'shoot') return S.ball === 'opp' && !!L.shoot && L.shoot.includes(c.row);
+    return false;
+  };
+  return ok(want) ? want : heuristic('opp');
+}
+
+function lock() {
+  if (S.phase !== 'choose' || !S.myCmd) return;
+  S.phase = 'locked'; S.oppCmd = pickOpp(); S.why = null;
+  render();
+  if (S.hold) return;
+  wait(520).then(() => { if (S.phase !== 'locked') return; S.oppLocked = true; render(); return wait(420); })
+    .then(() => { if (S.phase === 'locked') startReveal(); });
+}
+
+function startReveal() {
+  if (!S.oppCmd) S.oppCmd = pickOpp();
+  const out = resolve(S, S.myCmd, S.oppCmd);
+  S.oppLocked = true; S.skip = false; S.phase = 'reveal';
+  S.reveal = { step: -1, kinds: out.steps.map(s => s.kind), text: '双方指令同时揭晓。', block: null, tackle: null, line: null };
+  const tok = ++TOKEN;
+  const seq = [{ ms: 700, step: -1, text: '双方指令同时揭晓。', run: () => {} }]
+    .concat(out.steps.map((st, i) => ({
+      ms: st.kind === 'shot' ? 1000 : 780, step: i, text: st.text,
+      run: instant => applyStep(st, out, instant),
+    })));
+  (async () => {
+    for (const st of seq) {
+      if (tok !== TOKEN) return;
+      S.reveal.step = st.step; S.reveal.text = st.text;
+      render();
+      await st.run(S.skip);
+      if (tok !== TOKEN) return;
+      if (!S.skip) await wait(st.ms);
+      if (tok !== TOKEN) return;
+    }
+    S.pendingOut = out; S.recap = out.recap; S.banner = out.banner;
+    if (out.over) { S.over = out.over; S.phase = 'over'; } else S.phase = 'result';
+    render();
+  })();
+}
+
+function applyStep(st, out, instant) {
+  if (st.kind === 'move') {
+    V.me = { ...st.pos.me }; V.opp = { ...st.pos.opp };
+    setBall(ballAt(V[out.h]));
+    S.reveal.block = st.block;
+    return Promise.resolve();
+  }
+  if (st.kind === 'tackle') {
+    S.reveal.tackle = { cell: st.cell, hit: st.hit };
+    if (st.hit) setBall(ballAt(V[st.d]));
+    return Promise.resolve();
+  }
+  if (st.cancelled) return Promise.resolve();
+  const cells = st.intercept ? st.path.cells.slice(0, st.path.cells.indexOf(st.intercept) + 1) : st.path.cells;
+  const from = { c: V[out.h].c, r: V[out.h].r };
+  const line = [from].concat(cells.map(p => ({ c: p.c, r: p.r })));
+  if (!st.intercept) line.push({ ...st.path.goal, goal: out.h });
+  S.reveal.line = line;
+  const pts = [from].concat(cells.map(p => ({ c: p.c, r: p.r })));
+  pts.push(st.intercept ? { c: V[st.d].c, r: V[st.d].r } : { ...st.path.goal, goal: out.h });
+  if (instant) { setBall(pts[pts.length - 1]); return Promise.resolve(); }
+  return tweenBall(pts, 820);
+}
+
+function placeBall(q) {
+  V.ball = { x: q.x + CELL * .275, y: q.y + CELL * .275 };
+  $('gBall').style.transform = `translate(${V.ball.x}px, ${V.ball.y}px)`;
+}
+function setBall(p) { V.ballL = p; placeBall(ptPx(p)); }
+function refreshBall() { if (V.ballL) placeBall(ptPx(V.ballL)); }
+
+function tweenBall(pts, ms) {
+  return new Promise(res => {
+    const t0 = performance.now();
+    let raf = 0;
+    const fin = () => { setBall(pts[pts.length - 1]); res(); };
+    PENDING.push(() => { cancelAnimationFrame(raf); fin(); });
+    const tick = now => {
+      const k = Math.min(1, (now - t0) / ms), seg = pts.length - 1, f = k * seg;
+      const i = Math.min(seg - 1, Math.floor(f)), u = f - i, A = ptPx(pts[i]), B = ptPx(pts[i + 1]);
+      placeBall({ x: A.x + (B.x - A.x) * u, y: A.y + (B.y - A.y) * u });
+      if (k < 1) raf = requestAnimationFrame(tick); else fin();
+    };
+    raf = requestAnimationFrame(tick);
+  });
+}
+
+function wait(ms) {
+  return new Promise(res => { const t = setTimeout(res, ms); PENDING.push(() => { clearTimeout(t); res(); }); });
+}
+
+function skipReveal() { S.skip = true; PENDING.splice(0).forEach(f => f()); }
+
+function nextTurn() {
+  const out = S.pendingOut;
+  if (!out) return;
+  S.pendingOut = null;
+  const N = out.N;
+  Object.assign(S, { me: N.me, opp: N.opp, ball: N.ball, score: N.score, turn: N.turn, cd: N.cd,
+    myType: null, myCmd: null, oppCmd: null, oppLocked: false, why: null, reveal: null, skip: false, banner: out.banner });
+  V.me = { ...S.me }; V.opp = { ...S.opp };
+  setBall(ballAt(S[S.ball]));
+  S.phase = 'choose';
+  render();
+}
+
+function newGame() {
+  const first = S.ball === 'me' ? 'opp' : 'me';
+  S = base({ ball: first, mode: S.mode, level: S.level, score: { me: 0, opp: 0 }, turn: 1 });
+  if (first === 'opp') { S.me = { c: 1, r: 2 }; S.opp = { c: 3, r: 2 }; }
+  SCENE = SCENES[0];
+  syncView(); render();
+}
+
+function syncView() { V.me = { ...S.me }; V.opp = { ...S.opp }; setBall(ballAt(S[S.ball])); }
+
+function loadScene(id) {
+  const sc = SCENES.find(x => x.id === id) || SCENES[0];
+  TOKEN++; PENDING.splice(0).forEach(f => f());
+  SCENE = sc;
+  S = sc.make();
+  syncView();
+  history.replaceState(null, '', `#scene=${sc.id}`);
+  render();
+  if (S.phase === 'locked' && !S.hold) startReveal();
+}
+
+/* ───────── 渲染 ───────── */
+function render() {
+  $('modeTag').innerHTML = `<i></i>${S.mode === 'ai' ? `人机 · ${S.level}` : '好友联机'}`;
+  $('dirMe').innerHTML = VERT ? '<b>我方</b>向上进攻 ↑' : '<b>我方</b>向右进攻 →';
+  $('dirOpp').innerHTML = VERT ? '↓ <b>对方</b>向下进攻' : '← <b>对方</b>向左进攻';
+  renderBand(); renderLayers(); renderHits(); renderCmd(); renderHint(); renderAct(); renderOverlay(); renderPanel(); measure();
+}
+
+/* 实测当前朝向的格子尺寸，方便横竖对比 */
+const MEASURED = {};
+function measure() {
+  const el = document.querySelector('#gHits .hit');
+  if (!el) return;
+  MEASURED[VERT ? 'v' : 'h'] = Math.round(el.getBoundingClientRect().width);
+  const f = k => MEASURED[k] ? `${MEASURED[k]} px` : '未测';
+  $('measure').textContent = `实测格子边长：横向 ${f('h')}；竖向 ${f('v')}。当前球场占高 ${Math.round($('pitch').getBoundingClientRect().height)} px。`;
+}
+
+function renderBand() {
+  const seat = (side, name, av) => {
+    const on = S.ball === side;
+    const lockTxt = side === 'me'
+      ? (S.phase === 'choose' ? (S.myCmd ? '已选好' : '选择中') : S.phase === 'locked' || S.phase === 'reveal' ? '已锁定' : '—')
+      : (S.phase === 'reveal' || S.phase === 'result' ? cmdLabel(S.oppCmd) : S.oppLocked ? '已锁定' : '未锁定');
+    return `<div class="seat ${av} ${on ? 'on' : ''}">
+      <div class="avatar ${av}">${side === 'me' ? '我' : (S.mode === 'ai' ? 'AI' : '友')}</div>
+      <div class="txt"><b>${name} · ${on ? '持球' : '防守'}</b><span>${lockTxt}</span></div>
+      ${S.cd[side] ? '<i class="cdpill">抢断冷却</i>' : ''}
+    </div>`;
+  };
+  $('band').innerHTML = seat('me', '你', 'me')
+    + `<div class="mid"><b>${S.score.me} : ${S.score.opp}</b><span>第 ${S.turn} / 24 回合</span></div>`
+    + seat('opp', who('opp'), 'peer');
+}
+
+function renderLayers() {
+  const hl = [], pth = [];
+  const cellRect = (p, cls) => { const q = cellXY(p); return `<rect class="${cls}" x="${q.x + 4}" y="${q.y + 4}" width="${CELL - 8}" height="${CELL - 8}" rx="9"/>`; };
+  const goalSvg = (r, side, cls) => { const g = goalRect(r, side); return `<rect class="${cls}" x="${g.x}" y="${g.y}" width="${g.w}" height="${g.h}" rx="7"/>`; };
+  const poly = (pts, solid) => `<path class="pth ${solid ? 'solid' : ''}" marker-end="url(#arr)" d="M${pts.map(p => { const q = ptPx(p); return `${q.x} ${q.y}`; }).join(' L')}"/>`;
+  const shotPts = (from, path, side, stopAt) => {
+    const cells = stopAt ? path.cells.slice(0, path.cells.indexOf(stopAt) + 1) : path.cells;
+    return [{ c: from.c, r: from.r }].concat(cells.map(p => ({ c: p.c, r: p.r })), stopAt ? [] : [{ ...path.goal, goal: side }]);
+  };
+
+  if (S.phase === 'choose' || S.phase === 'locked') {
+    const pk = pickable();
+    const guess = S.myType === 'tackle' || S.myType === 'block';
+    pk.cells.forEach(p => hl.push(cellRect(p, guess ? 'hl-guess' : 'hl-move')));
+    pk.goals.forEach(r => hl.push(goalSvg(r, 'me', 'hl-goal')));
+    if (S.myCmd && S.myCmd.cell) hl.push(cellRect(S.myCmd.cell, `hl-sel ${guess ? 'guess' : ''}`));
+    if (S.myCmd && S.myCmd.type === 'shoot') {
+      hl.push(goalSvg(S.myCmd.row, 'me', 'hl-goal sel'));
+      pth.push(poly(shotPts(S.me, shotPath(S.me, S.myCmd.row, 1), 'me', null), false));
+    }
+  }
+  if ((S.phase === 'reveal' || S.phase === 'result') && S.reveal) {
+    if (S.reveal.block) hl.push(cellRect(S.reveal.block, 'hl-block'));
+    if (S.reveal.tackle) hl.push(cellRect(S.reveal.tackle.cell, 'hl-sel guess'));
+    if (S.reveal.line) pth.push(poly(S.reveal.line, true));
+  }
+  $('gHL').innerHTML = hl.join('');
+  $('gPath').innerHTML = pth.join('');
+  const m = ctr(V.me), o = ctr(V.opp);
+  $('gMe').style.transform = `translate(${m.x}px, ${m.y}px)`;
+  $('gOpp').style.transform = `translate(${o.x}px, ${o.y}px)`;
+  $('gBall').style.transform = `translate(${V.ball.x}px, ${V.ball.y}px)`;
+  const oppText = S.mode === 'ai' ? 'AI' : '友';
+  $('gOpp').querySelector('text').textContent = oppText;
+}
+
+function renderHits() {
+  const pk = pickable();
+  const verb = S.myType === 'move' ? (S.ball === 'me' ? '可带球' : '可补位') : S.myType === 'tackle' ? '可抢断' : S.myType === 'block' ? '可封堵' : '';
+  document.querySelectorAll('#gHits .hit').forEach(el => {
+    let label, on = false;
+    if (el.dataset.goal) {
+      const r = +el.dataset.goal, side = el.dataset.side;
+      on = side === 'me' && pk.goals.includes(r);
+      label = `${side === 'me' ? '我方进攻的' : '对方进攻的'}${RN[r - 1]}门格${on ? ' · 可射门' : ''}`;
+    } else {
+      const p = { c: +el.dataset.c, r: +el.dataset.r };
+      on = pk.cells.some(q => same(q, p));
+      const occ = same(p, V.me) ? (S.ball === 'me' ? '我方持球' : '我方') : same(p, V.opp) ? (S.ball === 'opp' ? '对方持球' : '对方') : '空';
+      label = `${cn(p)} · ${occ}${on ? ' · ' + verb : ''}`;
+    }
+    el.setAttribute('role', 'button');
+    el.setAttribute('aria-label', label);
+    el.setAttribute('tabindex', on ? '0' : '-1');
+    el.classList.toggle('on', on);
+  });
+}
+
+function renderCmd() {
+  const zone = $('cmdzone');
+  const gb = $('goalbar');
+  if (S.phase === 'reveal' || S.phase === 'result') {
+    gb.hidden = true;
+    const kinds = (S.reveal && S.reveal.kinds) || [];
+    const cur = S.reveal && S.reveal.step >= 0 ? kinds[S.reveal.step] : null;
+    const order = [['move', '① 移动'], ['tackle', '② 抢断'], ['shot', '③ 射门']].filter(([k]) => kinds.includes(k));
+    zone.innerHTML = `<div class="duo">
+      <div class="card"><b>你的指令</b><em>${cmdLabel(S.myCmd)}</em></div>
+      <div class="card peer"><b>${who('opp')}的指令</b><em>${cmdLabel(S.oppCmd)}</em></div>
+    </div>
+    <div class="steps" style="margin-top:8px">${order.map(([k, label]) => `<span class="${cur === k ? 'on' : ''}">${label}</span>`).join('')}</div>`;
+    return;
+  }
+  const holder = S.ball === 'me';
+  const defs = holder
+    ? [['move', '带球', '移到相邻格'], ['guard', '护球', '原地不被抢'], ['shoot', '射门', '门前两列起脚']]
+    : [['move', '补位', '移到相邻格'], ['tackle', '抢断', '猜球落点'], ['block', '封堵', '多封一格']];
+  const L = legal('me', S);
+  const frozen = S.phase !== 'choose';
+  zone.innerHTML = `<div class="cmds">${defs.map(([t, name, sub]) => {
+    const off = t === 'shoot' ? !L.shoot : t === 'tackle' ? !L.tackle : false;
+    const on = S.myType === t;
+    return `<button class="cmd ${on ? 'on' : ''} ${off ? 'off' : ''}" data-type="${t}" ${frozen ? 'disabled' : ''} aria-pressed="${on}">${name}<small>${sub}</small></button>`;
+  }).join('')}</div>`;
+  zone.querySelectorAll('.cmd').forEach(b => b.addEventListener('click', () => pickType(b.dataset.type)));
+  const showGoals = S.myType === 'shoot' && !frozen;
+  gb.hidden = !showGoals;
+  if (showGoals) {
+    gb.innerHTML = GOAL_ROWS.map(r => `<button data-row="${r}" class="${S.myCmd && S.myCmd.row === r ? 'on' : ''}">${RN[r - 1]}</button>`).join('');
+    gb.querySelectorAll('button').forEach(b => b.addEventListener('click', () => {
+      S.myCmd = { type: 'shoot', row: +b.dataset.row }; S.why = null; render();
+    }));
+  }
+}
+
+function phaseInfo() {
+  if (S.net === 'reconnect') return { ph: '重连中', warn: true };
+  if (S.phase === 'choose') return { ph: '轮到你出招' };
+  if (S.phase === 'locked') return { ph: '已锁定' };
+  if (S.phase === 'reveal') return { ph: '揭晓' };
+  if (S.phase === 'result') return { ph: '本回合结果' };
+  return { ph: '终场' };
+}
+
+function hintText() {
+  if (S.phase === 'reveal') return S.reveal.text;
+  if (S.phase === 'result') return S.recap;
+  if (S.phase === 'locked') return S.oppLocked ? '对方已锁定，正在揭晓…' : '等对方锁定；揭晓前只显示对方是否锁定';
+  if (S.phase === 'over') return S.over ? S.over.reason : '';
+  if (S.why) return S.why;
+  if (S.myCmd) return `已选：${cmdLabel(S.myCmd)}`;
+  if (S.myType === 'move') return `${S.ball === 'me' ? '带球' : '补位'}：点一个相邻格`;
+  if (S.myType === 'guard') return '护球：原地不动，本回合不会被抢断';
+  if (S.myType === 'shoot') return `射门：点${VERT ? '上方' : '右侧'}门格，或用下方的${RN.join(' / ')}`;
+  if (S.myType === 'tackle') return '抢断：猜球会停在哪一个相邻格';
+  if (S.myType === 'block') return '封堵：再选一个相邻格封住';
+  return S.banner ? S.banner : '先选指令，再选目标，最后锁定';
+}
+
+function renderHint() {
+  const h = $('hint'), p = phaseInfo();
+  h.className = 'hint' + (S.why || p.warn ? ' warn' : '');
+  h.innerHTML = `<b class="ph">${p.ph}</b><span>${hintText()}</span>`;
+}
+
+function renderAct() {
+  const row = $('actrow');
+  const resign = `<button class="btn ghost" data-act="resign">${'<svg class="ic sm" aria-hidden="true"><use href="#i-flag"/></svg>'}认输</button>`;
+  let html = '';
+  if (S.phase === 'choose') {
+    const name = S.myCmd ? CMD_NAME[S.myCmd.type](S) : '';
+    html = resign + `<button class="btn primary wide ${S.myCmd ? '' : 'dim'}" data-act="lock">${S.myCmd ? `锁定${name}` : '锁定'}</button>`;
+  } else if (S.phase === 'locked') {
+    html = resign + (S.hold && !S.oppLocked
+      ? `<button class="btn primary wide" data-act="oppLock">让对方锁定</button>`
+      : `<button class="btn primary wide dim" disabled>已锁定</button>`);
+  } else if (S.phase === 'reveal') {
+    html = `<button class="btn outline" data-act="skip">跳过动画</button>`;
+  } else if (S.phase === 'result') {
+    html = `<button class="btn primary wide" data-act="next">${S.pendingOut && S.pendingOut.over ? '查看终场' : '下一回合'}</button>`;
+  } else {
+    html = '';   /* 终场按钮由结算浮层提供 */
+  }
+  row.innerHTML = html;
+  row.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => act(b.dataset.act)));
+}
+
+function act(a) {
+  if (a === 'lock') lock();
+  else if (a === 'resign') { S.net = 'resign'; render(); }
+  else if (a === 'oppLock') { S.hold = false; S.oppLocked = true; render(); startReveal(); }
+  else if (a === 'skip') skipReveal();
+  else if (a === 'next') nextTurn();
+  else if (a === 'again') newGame();
+  else if (a === 'list') loadScene('kickoff');
+  else if (a === 'level') {
+    const order = ['简单', '普通', '困难'];
+    S.level = order[(order.indexOf(S.level) + 1) % 3];
+    render();
+  }
+}
+
+function renderOverlay() {
+  const o = $('overlay');
+  if (S.net === 'reconnect') {
+    o.innerHTML = `<div class="veil"><div class="sheet">
+      <h4>正在重连…</h4>
+      <p>保留最后一轮已确认的球场和比分（${S.score.me} : ${S.score.opp}，第 ${S.turn} 回合）。恢复后从已确认回合继续，不重复播已结算的进球。</p>
+      <div class="btn-row"><button class="btn outline" data-act="list">先回大厅</button><button class="btn primary wide" data-act="resume">模拟恢复</button></div>
+    </div></div>`;
+  } else if (S.net === 'resign') {
+    o.innerHTML = `<div class="veil"><div class="sheet">
+      <h4>确认认输？</h4>
+      <p>当前 ${S.score.me} : ${S.score.opp}，第 ${S.turn} 回合。认输后本局记负，对方不会收到额外提示。</p>
+      <div class="btn-row"><button class="btn outline" data-act="cancelResign">继续比赛</button><button class="btn primary wide" data-act="doResign">确认认输</button></div>
+    </div></div>`;
+  } else if (S.phase === 'over' && S.over) {
+    const r = S.over.result;
+    const head = r === 'win' ? '你赢了' : r === 'lose' ? '你输了' : '平局';
+    o.innerHTML = `<div class="veil"><div style="width:100%">
+      <div class="result">
+        <span class="eyebrow">终场 · 第 ${S.turn} 回合</span>
+        <h3>${head}</h3><p>${S.over.reason}。</p>
+        <div class="stats">
+          <div class="stat ${r === 'win' ? 'win' : ''}"><b>你 ${S.score.me}</b>${r === 'win' ? '胜' : r === 'lose' ? '负' : '平'}</div>
+          <div class="stat ${r === 'lose' ? 'win' : ''}"><b>${who('opp')} ${S.score.opp}</b>${r === 'lose' ? '胜' : r === 'win' ? '负' : '平'}</div>
+        </div>
+      </div>
+      <div class="btn-row" style="margin-top:14px">
+        <button class="btn outline" data-act="list">回游戏列表</button>
+        ${S.mode === 'ai' ? '<button class="btn outline" data-act="level">更换难度</button>' : ''}
+        <button class="btn primary wide" data-act="again">${S.mode === 'ai' ? '再来一局' : '再约一局'}</button>
+      </div>
+    </div></div>`;
+  } else { o.innerHTML = ''; return; }
+  o.querySelectorAll('[data-act]').forEach(b => b.addEventListener('click', () => {
+    const a = b.dataset.act;
+    if (a === 'resume') { S.net = null; render(); if (S.phase === 'locked' && !S.hold) startReveal(); }
+    else if (a === 'cancelResign') { S.net = null; render(); }
+    else if (a === 'doResign') { S.net = null; S.phase = 'over'; S.over = { result: 'lose', reason: '主动认输' }; render(); }
+    else act(a);
+  }));
+}
+
+function renderPanel() {
+  $('scenes').innerHTML = SCENES.map(s => `<button class="scene ${s.id === SCENE.id ? 'on' : ''}" data-scene="${s.id}">${s.title}</button>`).join('');
+  $('scenes').querySelectorAll('.scene').forEach(b => b.addEventListener('click', () => loadScene(b.dataset.scene)));
+  $('scTitle').textContent = SCENE.title;
+  $('scNote').textContent = SCENE.note;
+  $('recap').textContent = S.recap || '还没有已结算的回合。走完一回合后，这里会用一句话回看双方指令和结果。';
+}
+
+/* ───────── 启动 ───────── */
+function setVert(v) {
+  PENDING.splice(0).forEach(f => f());   /* 结束进行中的动画，位置按新朝向重算 */
+  $('phone').classList.toggle('vert', v);
+  setGeo(v);
+  buildPitch();
+  refreshBall();
+  render();
+  setTimeout(measure, 320);
+}
+const hash = location.hash;
+const m = hash.match(/scene=([\w-]+)/);
+$('tgVert').checked = !/vert=0/.test(hash);
+$('tgDark').checked = /dark=1/.test(hash);
+$('tgNarrow').checked = /narrow=1/.test(hash);
+$('phone').classList.toggle('vert', $('tgVert').checked);
+$('phone').classList.toggle('dark', $('tgDark').checked);
+$('phone').classList.toggle('narrow', $('tgNarrow').checked);
+setGeo($('tgVert').checked);
+buildPitch();
+wirePitch();
+$('btnBack').addEventListener('click', () => { S.why = '返回列表不会认输，可从「邀请」或「游戏」回到对局'; render(); });
+$('btnMore').addEventListener('click', () => { S.why = '更多菜单：查看规则、切换深色、退出对局'; render(); });
+$('tgVert').addEventListener('change', e => setVert(e.target.checked));
+$('tgDark').addEventListener('change', e => { $('phone').classList.toggle('dark', e.target.checked); setTimeout(measure, 320); });
+$('tgNarrow').addEventListener('change', e => { $('phone').classList.toggle('narrow', e.target.checked); setTimeout(measure, 320); });
+window.addEventListener('resize', measure);
+loadScene(m ? m[1] : 'kickoff');
+</script>
+</body>
+</html>

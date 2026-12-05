@@ -183,6 +183,7 @@ private fun BoardGame.summary() = when (this) {
     BoardGame.TIC_TAC_TOE -> "三行三列 · 先连三子获胜"
     BoardGame.CONNECT_FOUR -> "七列六行 · 投子连四"
     BoardGame.XIANGQI -> "九列十行 · 红方先行"
+    BoardGame.FOOTBALL -> "七列五行 · 同时出招，先得三球"
 }
 
 private fun BoardGame.rules() = when (this) {
@@ -191,6 +192,7 @@ private fun BoardGame.rules() = when (this) {
     BoardGame.TIC_TAC_TOE -> "3 × 3 棋盘，叉（×）先行，圈（○）后行。在空格中落子，横、竖或斜向率先连成三个相同符号的一方获胜。填满棋盘仍未分胜负则为和局。"
     BoardGame.CONNECT_FOUR -> "7 列 6 行，红方先行。选一列投子，棋子落到该列最低的空格，满列不能投。横、竖或斜向先连成四颗或更多的一方获胜；满盘无人连四则和局。"
     BoardGame.XIANGQI -> "红方先行。先选己方棋子，再选目标；被将军时必须应将。不能让将帅在同一列无子相隔。将死或困毙的一方判负。采用休闲裁决：同一局面第三次出现时，单方长将判负，其余判和；满 512 手未决胜也判和，不裁定竞赛长捉。"
+    BoardGame.FOOTBALL -> "7 列 × 5 行球场，每人一名球员，双方同时出招后一起揭晓。持球方可带球、护球或射门（须在对方门前两列），防守方可补位、抢断或封堵。结算顺序固定：先同时移动，再判定抢断，最后沿球路判定射门。抢断落空或被护球挡下，下一回合不能抢断。进球后由丢球方开球。先得 3 球获胜；否则第 24 回合结束后比分高者胜，同分为平局。"
 }
 
 @Composable
@@ -552,10 +554,24 @@ private fun MiniBoard(modifier: Modifier, game: BoardGame, elevation: Dp = 2.dp)
         BoardGame.TIC_TAC_TOE -> Triple(QBoardLight, Color(0xFFEFE4D2), Color(0xFFAE9E86))
         BoardGame.CONNECT_FOUR -> Triple(Color(0xFF426F82), Color(0xFF244657), Color(0xFF6D95A5))
         BoardGame.XIANGQI -> Triple(Color(0xFFF3DEB7), Color(0xFFDBB982), Color(0xFF835F39))
+        BoardGame.FOOTBALL -> Triple(Color(0xFFE4EFDB), Color(0xFFCFE2C4), Color(0xFF1D4535))
     }
     val piecePaint = remember { xiangqiPaint() }
     Canvas(modifier.qShadow(elevation, shape).clip(shape)) {
         drawRect(Brush.linearGradient(listOf(light, dark)))
+        if (game == BoardGame.FOOTBALL) {
+            val mark = grid.copy(alpha = .32f)
+            drawLine(mark, Offset(0f, size.height / 2), Offset(size.width, size.height / 2), .7.dp.toPx())
+            drawCircle(mark, size.minDimension * .17f, center, style = Stroke(.7.dp.toPx()))
+            val radius = size.minDimension * .16f
+            drawCircle(QBoardGreen, radius, Offset(size.width * .5f, size.height * .7f))
+            drawRoundRect(QBoardOchre, Offset(size.width * .5f - radius, size.height * .27f - radius),
+                Size(radius * 2, radius * 2), CornerRadius(radius * .35f))
+            val ball = Offset(size.width * .66f, size.height * .52f)
+            drawCircle(QBoardLight, radius * .48f, ball)
+            drawCircle(QBoardInk, radius * .48f, ball, style = Stroke(.6.dp.toPx()))
+            return@Canvas
+        }
         if (game == BoardGame.CONNECT_FOUR) {
             val step = size.minDimension * .115f
             for (y in 0 until 6) for (x in 0 until 7) {
@@ -662,10 +678,13 @@ private fun GameDetail(state: QijianState, dispatch: (QijianAction) -> Unit, nav
     LinkCard("输入游戏邀请码", "加入好友已经创建的房间", "link") { navigate(QijianPage.JOIN) }
 }
 
+private fun BoardGame.seatLine(first: String, second: String) = if (this == BoardGame.FOOTBALL)
+    "$first 先开球，$second 后开球。" else "${first}执${sideName(1)}先行，${second}执${sideName(2)}。"
+
 @Composable
 private fun AiSetup(state: QijianState, dispatch: (QijianAction) -> Unit, navigate: (QijianPage) -> Unit) {
     val game = state.selectedGame
-    QHeading("${game.title} · 人机对战", "无需联网。你执${game.sideName(1)}先行。")
+    QHeading("${game.title} · 人机对战", if (game == BoardGame.FOOTBALL) "无需联网。你先开球。" else "无需联网。你执${game.sideName(1)}先行。")
     QCard {
         Section("AI 难度")
         Row(Modifier.fillMaxWidth().selectableGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -916,13 +935,15 @@ private fun InvitePage(state: QijianState, dispatch: (QijianAction) -> Unit, nav
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 if (!room) Eyebrow("${game.wireId.uppercase()} / 好友对局", Q.green)
                 QTitle(if (room) "${game.title}房间" else game.title)
-                QMeta(if (code != null) "好友加入后开始 · 你执${game.sideName(1)}先行" else game.summary())
+                QMeta(if (code != null) {
+                    if (game == BoardGame.FOOTBALL) "好友加入后开始 · 你先开球" else "好友加入后开始 · 你执${game.sideName(1)}先行"
+                } else game.summary())
             }
         }
         if (!room && (incoming || waiting)) {
             HorizontalDivider(color = Q.line)
             val (first, second) = if (incoming) "好友" to "你" else "你" to "好友"
-            QMeta("${first}执${game.sideName(1)}先行，${second}执${game.sideName(2)}。")
+            QMeta(game.seatLine(first, second))
         }
         when (status) {
             QijianInviteStatus.SENDING, QijianInviteStatus.OPENING -> Banner(invite.label(), "clock")
