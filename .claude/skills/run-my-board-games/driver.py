@@ -20,7 +20,7 @@ ACTIVITY = APP + "/.MainActivity"
 APK = ROOT / "app/build/run-skill/outputs/apk/debug/app-debug.apk"
 IMAGE = "system-images;android-36;default;x86_64"
 CODE = re.compile(
-    r"MBG1\.[A-Za-z0-9_-]+|QJ-(?:[PG]1|G2\.(?:reversi|tic-tac-toe|connect-four|xiangqi))"
+    r"MBG[12]\.[A-Za-z0-9_-]+|QJ-(?:[PG]1|G2\.(?:reversi|tic-tac-toe|connect-four|xiangqi|football))"
     r"\.[0-9a-f]{64}\.[0-9a-f]{32}"
 )
 BOARDS = {
@@ -330,12 +330,17 @@ class Device:
 
     def enter_code(self, code):
         if not CODE.fullmatch(code):
+            raise DriverError("拒绝将未知格式的邀请码传给 ADB input")
+        self.enter_text(code)
+
+    def enter_text(self, value):
+        if not re.fullmatch(r"[A-Za-z0-9_.:/\[\]-]+", value):
             raise DriverError("拒绝将未知格式的文本传给 ADB input")
-        editor = poll(f"{self.name} 出现邀请码输入框", lambda: next(
+        editor = poll(f"{self.name} 出现输入框", lambda: next(
             (n for n in self.nodes() if n.get("class") == "android.widget.EditText"), False,
         ))
         self.tap(editor)
-        self.adb("shell", "input", "text", code, timeout=35)
+        self.adb("shell", f"input text '{value}'", timeout=35)
         ime = self.adb("shell", "dumpsys", "input_method")
         if b"mInputShown=true" in ime or b"mShowRequested=true" in ime:
             self.adb("shell", "input", "keyevent", "KEYCODE_BACK")
@@ -402,13 +407,25 @@ def smoke(a):
     a.wait_text("暂时没有邀请")
     a.screenshot("invites.png")
     a.click("游戏")
-    a.click_scrolled("联机诊断")
-    a.click("加入房间")
-    a.enter_code("MBG1.A")
-    a.click("加入并发送回显")
-    a.wait_text("邀请码编码无效")
+    a.click_scrolled("中继设置")
+    a.wait_text("未配置 · 不影响离线人机")
+    a.enter_text("relay.example.org")
+    a.click("保存中继地址")
+    a.wait_text("请输入 HTTPS 中继根地址，不含路径、账号或参数。")
     a.screenshot("smoke.png")
-    print("通过：Android 游戏首页、详情、好友空状态、邀请空状态，以及旧诊断的无效邀请码验证。")
+    a.click("返回")
+    a.click_scrolled("联机诊断")
+    a.wait_text("请返回游戏页，在「中继设置」中配置地址。")
+    print("通过：Android 游戏首页、详情、好友和邀请空状态；默认无中继，非 HTTPS 地址被拒绝。")
+
+
+def configure_relay(device, address):
+    device.click_scrolled("中继设置")
+    device.wait_text("未配置 · 不影响离线人机")
+    device.enter_text(address)
+    device.click("保存中继地址")
+    device.wait_text("已连接中继", 45)
+    device.click("返回")
 
 
 def solo(a):
@@ -773,6 +790,11 @@ def main():
     parser.add_argument("mode", choices=("smoke", "relay", "play", "games", "solo", "games-new", "solo-new"),
                         help="界面冒烟 / 旧中继回归 / 五子棋联调 / 黑白棋与井字棋联调 / 旧三款离线 / 新两款联调 / 新两款离线")
     args = parser.parse_args()
+    offline = args.mode in ("solo", "solo-new")
+    address = os.environ.get("QIJIAN_TEST_RELAY", "")
+    if not offline and args.mode != "smoke" and not re.fullmatch(
+            r"https://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?/?", address):
+        parser.error("联机测试需用 QIJIAN_TEST_RELAY 指定可用的 HTTPS 中继根地址")
     out = Path(tempfile.mkdtemp(prefix="my-board-games-run-"))
     print(f"结果目录：{out.as_posix()}", flush=True)
     try:
@@ -783,7 +805,6 @@ def main():
             stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="mbg-apk-")))
             apk = Path(shutil.copyfile(APK, stage / "test.apk"))
             a = Device(sdk, "a", out)
-            offline = args.mode in ("solo", "solo-new")
             a.launch(stack, apk, offline=offline)
             if args.mode == "smoke":
                 smoke(a)
@@ -792,6 +813,8 @@ def main():
             else:
                 b = Device(sdk, "b", out)
                 b.launch(stack, apk)
+                for device in (a, b):
+                    configure_relay(device, address)
                 {"relay": relay, "play": play, "games": games, "games-new": games_new}[args.mode](a, b)
     except DriverError as error:
         print(f"联调失败：{error}", file=sys.stderr)

@@ -1,0 +1,116 @@
+name: Android Release
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Validate release tag
+        if: github.ref_type == 'tag'
+        env:
+          TAG: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          git merge-base --is-ancestor HEAD "refs/remotes/origin/$DEFAULT_BRANCH"
+          python3 -I .github/scripts/android_release.py --tag "$TAG"
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Prepare Android and Rust toolchains
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
+          rustup toolchain install 1.97.1 --profile minimal --target aarch64-linux-android --target x86_64-linux-android
+          printf 'RUSTUP_TOOLCHAIN=1.97.1\n' >> "$GITHUB_ENV"
+          cargo +1.97.1 install cargo-ndk --version 4.1.2 --locked
+      - name: Test and build the APK
+        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -PandroidAbis=arm64-v8a,x86_64
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: qijian-unsigned
+          path: app/build/outputs/apk/release/app-release-unsigned.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: android-release-publish
+      cancel-in-progress: false
+    env:
+      TAG: ${{ github.ref_name }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: qijian-unsigned
+          path: ${{ runner.temp }}/qijian-build
+      - name: Prepare Android signing tools
+        run: sdkmanager 'build-tools;36.0.0'
+      - name: Align, sign and verify the release APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_SIGNER_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
+        run: |
+          : "${ANDROID_KEYSTORE_BASE64:?Missing release keystore}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?Missing release keystore password}"
+          : "${ANDROID_SIGNER_SHA256:?Missing pinned release certificate digest}"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          work="$(mktemp -d)"
+          trap 'rm -rf "$work"' EXIT
+          umask 077
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$work/qijian.p12"
+          unset ANDROID_KEYSTORE_BASE64
+          mkdir -p "$RUNNER_TEMP/qijian-release"
+          apk="$RUNNER_TEMP/qijian-release/qijian-release.apk"
+          "$tools/zipalign" -P 16 -f 4 "$RUNNER_TEMP/qijian-build/app-release-unsigned.apk" "$work/aligned.apk"
+          "$tools/apksigner" sign --ks "$work/qijian.p12" --ks-key-alias qijian \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --v4-signing-enabled false --out "$apk" "$work/aligned.apk"
+          unset ANDROID_KEYSTORE_PASSWORD
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --print-certs "$apk" | tee "$work/certificates.txt"
+          test "$(grep -Fc 'certificate SHA-256 digest:' "$work/certificates.txt")" -eq 1
+          grep -Fxq "Signer #1 certificate SHA-256 digest: $ANDROID_SIGNER_SHA256" "$work/certificates.txt"
+      - name: Publish signed APK and update manifest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          out="$RUNNER_TEMP/qijian-release"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/aapt" dump badging "$out/qijian-release.apk" > "$out/badging.txt"
+          previous=()
+          if latest=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name 2>"$out/latest-error.txt"); then
+            gh release download "$latest" --pattern qijian-update.json --output "$out/previous.json"
+            previous=(--previous "$out/previous.json")
+          elif ! grep -Fq 'HTTP 404' "$out/latest-error.txt"; then
+            >&2 cat "$out/latest-error.txt"
+            exit 1
+          fi
+          python3 -I .github/scripts/android_release.py --tag "$TAG" --output "$out" "${previous[@]}"
+          gh release create "$TAG" "$out/qijian-release.apk" "$out/qijian-update.json" \
+            --verify-tag --generate-notes --latest --title "棋间 $TAG"

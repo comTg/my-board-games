@@ -25,6 +25,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private var page = QijianPage.GAMES
     private var message: String? = null
     private var self: String? = null
+    private var relayAddress = prefs.getString("relayAddress", null)?.let(::parseRelayAddress)
     private var friend = loadFriend()
     private var online = false
     private var ready = false
@@ -231,6 +232,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         if (action != QijianAction.ClearMessage) message = null
         when (action) {
             is QijianAction.Navigate -> page = action.page
+            is QijianAction.SetRelay -> setRelay(action.address)
             is QijianAction.OpenGame -> { selectedGame = action.game; page = QijianPage.DETAIL }
             is QijianAction.OpenAiSetup -> if (checkIdle()) {
                 selectedGame = action.game
@@ -309,20 +311,47 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private fun loadFriend(): String? {
         if (prefs.contains("friend")) return prefs.getString("friend", null)?.takeIf(QijianCode.PEER::matches)
-        // Migrate an authenticated diagnostic pairing on the same configured relay only.
+        val relay = relayAddress ?: return null
+        // Migrate an authenticated diagnostic pairing on the same locally configured relay only.
         val legacy = app.getSharedPreferences("paired-device-v1", 0)
-        if (legacy.getString("relay", null)?.trimEnd('/') != DEFAULT_RELAY) return null
+        if (legacy.getString("relay", null)?.let(::parseRelayAddress) != relay) return null
         return legacy.getString("id", null)?.takeIf(QijianCode.PEER::matches)
     }
 
+    private fun canChangeRelay() = !liveOnline() && offer?.status !in PENDING && pairing == null && !pairCalling
+
+    private fun setRelay(input: String?) {
+        if (!canChangeRelay()) { message = "请先结束联机对局、邀请或配对。"; return }
+        val next = if (input == null) null else parseRelayAddress(input) ?: run {
+            message = "请输入 HTTPS 中继根地址，不含路径、账号或参数。"
+            return
+        }
+        if (next != relayAddress) {
+            relayAddress = next
+            prefs.edit().putString("relayAddress", next).apply()
+            loadFriend()?.let { migrated ->
+                friend = migrated
+                prefs.edit().putString("friend", migrated).apply()
+            }
+            pairCode = null
+            pairReceipt = null
+            worker?.cancel()
+            transportDown()
+        }
+        retryTransportAt = 0
+        connect()
+        message = if (next == null) "已清除中继地址，仍可以离线下棋。" else "已保存中继地址。"
+    }
+
     private fun connect() {
+        val relay = relayAddress ?: return
         if (!foreground || worker != null || now() < retryTransportAt) return
         worker = viewModelScope.launch {
             var current = 0L
             try {
                 withContext(Dispatchers.IO) {
                     val key = DeviceIdentity.load(app)
-                    try { current = NativeTransport.startPlay(key, DEFAULT_RELAY, false) }
+                    try { current = NativeTransport.startPlay(key, relay, false) }
                     finally { key.fill(0) }
                 }
                 check(current != 0L)
@@ -341,7 +370,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 if (current != 0L) withContext(NonCancellable + Dispatchers.IO) { NativeTransport.closePlay(current) }
                 worker = null
                 transportDown()
-                retryTransportAt = now() + 3_000
+                retryTransportAt = if (relayAddress == relay) now() + 3_000 else 0
                 publish()
             }
         }
@@ -437,7 +466,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private fun requireReady(): Boolean {
         if (ready) return true
-        message = "棋室正在连接中继，请稍后再试。"
+        message = if (relayAddress == null) "请先配置联机中继。" else "棋室正在连接中继，请稍后再试。"
         return false
     }
 
@@ -940,6 +969,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                     it.session.toMatch(connection, it.pending)
                 },
             message, pairCalling, selectedGame, selectedDifficulty,
+            relayAddress = relayAddress, canChangeRelay = canChangeRelay(),
         )
     }
 

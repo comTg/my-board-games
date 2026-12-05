@@ -11,7 +11,7 @@ description: 构建、启动、操作和截图 Android 棋类原型。Use to bui
 python -I .claude/skills/run-my-board-games/driver.py smoke
 ```
 
-检查棋间首页、游戏详情、好友与邀请空状态；从「联机诊断」输入无效旧邀请码并检查拒绝提示。不会用邀请码向其他设备发消息；棋间首页可能注册默认中继。读取「结果目录」里的 `games.png` 和 `smoke.png`，不只看退出码。
+检查棋间首页、游戏详情、好友与邀请空状态；「中继设置」默认未配置并拒绝非 HTTPS 地址，未配置时不能开始联机诊断。此模式不连接中继。读取「结果目录」里的 `games.png` 和 `smoke.png`，不只看退出码。
 
 ## 离线人机对战验收
 
@@ -25,11 +25,13 @@ python -I .claude/skills/run-my-board-games/driver.py solo
 
 ## 新版五子棋双模拟器验收
 
+所有双模拟器模式都需要通过 `QIJIAN_TEST_RELAY` 环境变量指定可用的 HTTPS 中继。驱动会在两台临时模拟器的「中继设置」录入配置，不把地址写进项目文件。
+
 ```bash
 python -I .claude/skills/run-my-board-games/driver.py play
 ```
 
-用默认 IP 中继配对两台干净模拟器，接受正式邀请，操作棋盘，验证接收设备返回前台后继续及获胜结果一致；再用一次性游戏邀请码单独开局。读取 `pair-confirm.png`、`play-invite.png`、`reconnecting.png` 和 `match-result.png`。不代表已验证两部真机或实际的 Wi-Fi／移动数据切换。
+用`QIJIAN_TEST_RELAY` 配置的中继配对两台干净模拟器，接受正式邀请，操作棋盘，验证接收设备返回前台后继续及获胜结果一致；再用一次性游戏邀请码单独开局。读取 `pair-confirm.png`、`play-invite.png`、`reconnecting.png` 和 `match-result.png`。不代表已验证两部真机或实际的 Wi-Fi／移动数据切换。
 
 ## 黑白棋和井字棋双模拟器验收
 
@@ -37,7 +39,7 @@ python -I .claude/skills/run-my-board-games/driver.py play
 python -I .claude/skills/run-my-board-games/driver.py games
 ```
 
-用默认 IP 中继配对两台干净模拟器。黑白棋通过好友邀请开局，检查非法落点、翻子计数、返回前台后的同步和认输；井字棋通过带游戏类型的邀请码开局，检查三连胜负和同游戏再邀。读取 `reversi-opening.png`、`reversi-move.png` 和 `tic-tac-toe-result.png`。黑白棋自动跳过、自然终局与和局另由 JVM 规则测试覆盖。
+用`QIJIAN_TEST_RELAY` 配置的中继配对两台干净模拟器。黑白棋通过好友邀请开局，检查非法落点、翻子计数、返回前台后的同步和认输；井字棋通过带游戏类型的邀请码开局，检查三连胜负和同游戏再邀。读取 `reversi-opening.png`、`reversi-move.png` 和 `tic-tac-toe-result.png`。黑白棋自动跳过、自然终局与和局另由 JVM 规则测试覆盖。
 
 ## 四子棋和中国象棋验收
 
@@ -47,7 +49,7 @@ python -I .claude/skills/run-my-board-games/driver.py games-new
 ```
 
 - `solo-new` 只启动一台受控临时 AVD，首次启动应用前启用飞行模式、关闭 Wi‑Fi 和移动数据，验收结束时再确认没有活动的默认网络。两款游戏均从各自详情进入人机对战，逐一验证简单、普通、困难的玩家走棋、AI 应手和认输结算。读取 `solo-connect-four-match.png`、`solo-connect-four-result.png`、`solo-xiangqi-match.png` 和 `solo-xiangqi-result.png`（困难档）。此模式不访问公共中继。
-- `games-new` 用默认 IP 中继配对两台受控临时 AVD。四子棋从详情建房并用带游戏类型的一次性邀请码加入，验证重力落子和竖连四子的胜负；中国象棋从详情向已配对好友发邀请，双方轮流选棋、选目标并确认走棋，七手后由红方将死获胜。两盘都核对双方的已确认手数、最近一手和自然终局胜负。读取 `connect-four-result.png`、`xiangqi-invite.png`、`xiangqi-move.png` 和 `xiangqi-result.png`。
+- `games-new` 用`QIJIAN_TEST_RELAY` 配置的中继配对两台受控临时 AVD。四子棋从详情建房并用带游戏类型的一次性邀请码加入，验证重力落子和竖连四子的胜负；中国象棋从详情向已配对好友发邀请，双方轮流选棋、选目标并确认走棋，七手后由红方将死获胜。两盘都核对双方的已确认手数、最近一手和自然终局胜负。读取 `connect-four-result.png`、`xiangqi-invite.png`、`xiangqi-move.png` 和 `xiangqi-result.png`。
 
 ## 环境准备（已在 Windows 验证）
 
@@ -67,7 +69,7 @@ cargo install cargo-ndk --version 4.1.2 --locked
 python -I .claude/skills/run-my-board-games/driver.py relay
 ```
 
-此模式会连接应用配置的真实默认 IP 中继。双端关闭 UDP 直连，检查经中继回显；然后配对，让接收端切后台并重启，核对离线、恢复在线和邀请送达。驱动从 Android 系统分享页本地预览取一次性邀请码，不选分享目标，也不打印邀请码。读结果目录里的 `friend-offline.png`、`invite-delivered.png` 和 `invite-received.png`。两个 AVD 首次冷启动需几分钟。
+此模式会连接 `QIJIAN_TEST_RELAY` 配置的中继。双端关闭 UDP 直连，检查经中继回显；然后配对，让接收端切后台并重启，核对离线、恢复在线和邀请送达。驱动从 Android 系统分享页本地预览取一次性邀请码，不选分享目标，也不打印邀请码。读结果目录里的 `friend-offline.png`、`invite-delivered.png` 和 `invite-received.png`。两个 AVD 首次冷启动需几分钟。
 
 ## Rust 测试
 
@@ -78,4 +80,4 @@ cargo test --manifest-path native/Cargo.toml --locked
 ## 真机联调注意事项
 
 - 有真机同时在线时，手动 ADB 操作须用 `-s` 指定序列号。曾遇到 OEM 真机上 `uiautomator dump` 返回 `Killed`；改为用 App 界面手工操作，不要把模拟器的坐标硬套到真机。
-- 无线 ADB 推送双架构 APK 曾超时；真机单独用默认的 `arm64-v8a` 包。域名中继曾在模拟器建房时超时；先用默认 IP 区分中继连通问题和应用问题。双模拟器不替代两台真实手机分别用 Wi‑Fi 和移动数据的验收。
+- 无线 ADB 推送双架构 APK 曾超时；真机调试可用默认的 `arm64-v8a` 包。域名中继连接超时时，先检查配置和证书，再区分中继连通问题和应用问题。双模拟器不替代两台真实手机分别用 Wi‑Fi 和移动数据的验收。

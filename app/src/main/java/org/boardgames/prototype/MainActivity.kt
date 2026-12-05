@@ -36,6 +36,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,9 +47,11 @@ import kotlinx.coroutines.flow.first
 
 class MainActivity : ComponentActivity() {
     private val model: LobbyModel by viewModels()
+    private val updater: ReleaseUpdater by viewModels()
     private val player get() = (application as QijianApplication).player
     private var diagnostics by mutableStateOf(false)
     private var started by mutableStateOf(false)
+    private var resumed by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -59,13 +62,14 @@ class MainActivity : ComponentActivity() {
             navigationBarStyle = SystemBarStyle.auto(clear, clear),
         )
         setContent {
+            val state by player.state.collectAsState()
             // Both modes share the same device identity. Stop one endpoint before opening the other.
             LaunchedEffect(started, diagnostics) {
                 if (started && diagnostics) {
                     player.setForeground(false)
                     player.awaitStopped()
                     delay(350)
-                    model.setForeground(true)
+                    model.setForeground(true, state.relayAddress)
                 } else if (started) {
                     model.setForeground(false)
                     model.stop()
@@ -77,11 +81,21 @@ class MainActivity : ComponentActivity() {
                 BackHandler { diagnostics = false }
                 QijianTheme {
                     val panel by model.friends.collectAsState()
-                    if (panel.visible) Friends(model, panel) else Lobby(model, panel.friend != null)
+                    val hasFriend = state.relayAddress != null && panel.friend?.relay?.let(::parseRelayAddress) == state.relayAddress
+                    if (panel.visible && hasFriend) Friends(model, panel) else Lobby(model, hasFriend, state.relayAddress)
                 }
             } else {
-                val state by player.state.collectAsState()
-                QijianApp(state, player::dispatch) { diagnostics = true }
+                if (BuildConfig.DEBUG) {
+                    QijianApp(state, player::dispatch, openDiagnostics = { diagnostics = true })
+                } else {
+                    var showUpdates by rememberSaveable { mutableStateOf(false) }
+                    LaunchedEffect(resumed) { if (resumed) updater.check() }
+                    QijianApp(state, player::dispatch, openDiagnostics = { diagnostics = true },
+                        openUpdates = { showUpdates = true; updater.check() }, hasUpdate = updater.release != null)
+                    if (showUpdates) QijianTheme {
+                        ReleaseUpdateDialog(updater, resumed, state.match?.let { it.result == null } == true) { showUpdates = false }
+                    }
+                }
             }
         }
     }
@@ -94,6 +108,16 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         started = true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        resumed = true
+    }
+
+    override fun onPause() {
+        resumed = false
+        super.onPause()
     }
 
     override fun onStop() {
@@ -118,7 +142,7 @@ private fun Friends(model: LobbyModel, panel: FriendPanel) {
             Text("已配对设备", style = MaterialTheme.typography.headlineMedium)
             panel.friend?.let { friend ->
                 Text("设备 · ${friend.id.takeLast(8)}")
-                Text("中继地址：${friend.relay}")
+                Text("使用本机配置的中继")
             }
             Text("双方都需要配对，并打开此页面。切到后台后会停止监听。")
             Text(panel.status, style = MaterialTheme.typography.titleLarge)
@@ -141,12 +165,11 @@ private fun Friends(model: LobbyModel, panel: FriendPanel) {
 }
 
 @Composable
-private fun Lobby(model: LobbyModel, hasFriend: Boolean) {
+private fun Lobby(model: LobbyModel, hasFriend: Boolean, relay: String?) {
     val state by model.state.collectAsState()
     val context = LocalContext.current
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     var hosting by remember { mutableStateOf(true) }
-    var relay by remember { mutableStateOf(DEFAULT_RELAY) }
     var relayOnly by remember { mutableStateOf(false) }
     var code by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("你好，联机成功！") }
@@ -163,23 +186,14 @@ private fun Lobby(model: LobbyModel, hasFriend: Boolean) {
                 FilterChip(hosting, { hosting = true }, { Text("创建房间") }, enabled = !state.busy)
                 FilterChip(!hosting, { hosting = false }, { Text("加入房间") }, enabled = !state.busy)
             }
-            if (hosting) {
-                OutlinedTextField(
-                    relay, { if (it.length <= 512) relay = it },
-                    label = { Text("HTTPS 中继地址") }, modifier = Modifier.fillMaxWidth(),
-                    enabled = !state.busy, singleLine = true,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton({ relay = DEFAULT_RELAY }, enabled = !state.busy) { Text("默认 IP") }
-                    OutlinedButton({ relay = DOMAIN_RELAY }, enabled = !state.busy) { Text("测试域名") }
-                }
-            } else {
+            Text(if (relay == null) "请返回游戏页，在「中继设置」中配置地址。" else "双方须使用相同的中继地址。")
+            if (!hosting) {
                 OutlinedTextField(
                     code, { if (it.length <= 2048) code = it },
                     label = { Text("邀请码") }, modifier = Modifier.fillMaxWidth(),
                     enabled = !state.busy, maxLines = 4,
                 )
-                Text("加入时使用邀请码里的中继地址。", style = MaterialTheme.typography.bodySmall)
+                Text("诊断邀请码不包含中继地址，旧版诊断邀请码需要重新生成。", style = MaterialTheme.typography.bodySmall)
                 OutlinedTextField(
                     message, { if (it.length <= 1024) message = it },
                     label = { Text("回显消息") }, modifier = Modifier.fillMaxWidth(),
@@ -193,9 +207,9 @@ private fun Lobby(model: LobbyModel, hasFriend: Boolean) {
             if (state.busy) {
                 OutlinedButton(model::stop) { Text("取消") }
             } else if (hosting) {
-                Button({ model.host(relay, relayOnly) }, enabled = relay.isNotBlank()) { Text("建房并生成邀请") }
+                Button({ relay?.let { model.host(it, relayOnly) } }, enabled = relay != null) { Text("建房并生成邀请") }
             } else {
-                Button({ model.join(code, relayOnly, message) }, enabled = code.isNotBlank() && message.isNotBlank()) {
+                Button({ relay?.let { model.join(it, code, relayOnly, message) } }, enabled = relay != null && code.isNotBlank() && message.isNotBlank()) {
                     Text("加入并发送回显")
                 }
             }
@@ -205,7 +219,6 @@ private fun Lobby(model: LobbyModel, hasFriend: Boolean) {
                     if (!state.busy && state.peer != null) {
                         OutlinedButton(model::pair) { Text(if (hasFriend) "用这台设备重新配对" else "配对这台设备") }
                     }
-                    state.relay?.let { Text("中继地址：$it") }
                     state.echo?.let { echo -> Card { Text("消息：$echo", Modifier.padding(12.dp)) } }
                     state.route?.let { Text("路径采样：$it") }
                     state.invitation?.let { invitation ->

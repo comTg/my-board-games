@@ -1,6 +1,6 @@
 package org.boardgames.prototype
 
-internal enum class QijianPage { GAMES, DETAIL, AI_SETUP, FRIENDS, PAIR, PAIR_CONFIRM, FRIEND_DETAIL, INVITES, INVITE, JOIN, MATCH }
+internal enum class QijianPage { GAMES, DETAIL, AI_SETUP, FRIENDS, PAIR, PAIR_CONFIRM, FRIEND_DETAIL, INVITES, INVITE, JOIN, MATCH, RELAY }
 internal enum class QijianInviteType { DIRECT, ROOM }
 internal enum class QijianInviteStatus { SENDING, WAITING, INCOMING, OPENING, STARTED, CANCELLED, DECLINED, EXPIRED, FAILED, BUSY }
 internal enum class QijianResult { WIN, LOSS, DRAW }
@@ -25,6 +25,8 @@ internal data class QijianState(
     val busy: Boolean = false,
     val selectedGame: BoardGame = BoardGame.GOMOKU,
     val aiDifficulty: AiDifficulty = AiDifficulty.NORMAL,
+    val relayAddress: String? = null,
+    val canChangeRelay: Boolean = true,
 )
 
 internal data class QijianInvitation(
@@ -72,6 +74,7 @@ internal data class FootballView(
 
 internal sealed interface QijianAction {
     data class Navigate(val page: QijianPage) : QijianAction
+    data class SetRelay(val address: String?) : QijianAction
     data class OpenAiSetup(val game: BoardGame) : QijianAction
     data class SetAiDifficulty(val difficulty: AiDifficulty) : QijianAction
     data object StartAi : QijianAction

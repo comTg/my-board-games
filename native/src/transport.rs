@@ -62,6 +62,7 @@ pub enum Operation {
         relay: String,
     },
     Join {
+        relay: String,
         invitation: String,
         message: String,
     },
@@ -102,11 +103,12 @@ async fn run_with_builder(
     let (relay, exchange) = match operation {
         Operation::Host { relay } => (parse_relay(relay.trim())?, Exchange::Host),
         Operation::Join {
+            relay,
             invitation,
             message,
         } => {
             let invitation = Invitation::decode(invitation.trim())?;
-            let relay = invitation.relay()?;
+            let relay = parse_relay(relay.trim())?;
             let host = invitation.host()?;
             ensure!(host != secret.public(), "不能使用本机邀请码加入自己的房间");
             let request = invitation.request(message)?;
@@ -171,7 +173,7 @@ async fn run_with_builder(
 }
 
 async fn host(endpoint: &Endpoint, relay: &RelayUrl, emit: &impl Fn(Event)) -> Result<Event> {
-    let invite = Invitation::new(endpoint.id(), relay)?;
+    let invite = Invitation::new(endpoint.id())?;
     emit(Event::Ready {
         invitation: invite.encode()?,
         relay: relay.to_string(),

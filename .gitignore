@@ -5,3 +5,6 @@
 local.properties
 **/build/
 /native/target/
+*.jks
+*.keystore
+*.p12

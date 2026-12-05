@@ -112,11 +112,13 @@ pub extern "system" fn Java_org_boardgames_prototype_NativeTransport_startJoin(
     mut env: JNIEnv,
     _class: JClass,
     key: JByteArray,
+    relay: JString,
     invitation: JString,
     relay_only: jboolean,
     message: JString,
 ) -> jlong {
     let result = (|| {
+        let relay = env.get_string(&relay).context("无法读取中继地址")?.into();
         let invitation = env
             .get_string(&invitation)
             .context("无法读取邀请码")?
@@ -125,6 +127,7 @@ pub extern "system" fn Java_org_boardgames_prototype_NativeTransport_startJoin(
         start(
             identity(&env, &key)?,
             Operation::Join {
+                relay,
                 invitation,
                 message,
             },

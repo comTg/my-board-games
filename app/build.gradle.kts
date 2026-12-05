@@ -24,11 +24,14 @@ android {
         applicationId = "org.boardgames.prototype"
         minSdk = minimumApi
         targetSdk = 36
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = providers.gradleProperty("qijianVersionCode").get().toInt()
+        versionName = providers.gradleProperty("qijianVersionName").get()
         ndk.abiFilters += androidAbis
     }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     // cargo-ndk also stages iroh's standalone artifacts; the JNI library links iroh statically.
     packaging.jniLibs.excludes += setOf("**/libiroh-*.so", "**/libiroh_relay-*.so")
     compileOptions {
@@ -81,4 +84,5 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.8.2")
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0")
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20240303")
 }

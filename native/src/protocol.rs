@@ -10,8 +10,8 @@ pub const MAX_MESSAGE: usize = 1024;
 pub const MAX_FRAME: usize = 8192;
 const MAX_RELAY: usize = 512;
 const MAX_INVITE: usize = 2048;
-const INVITE_PREFIX: &str = "MBG1.";
-const VERSION: u8 = 1;
+const INVITE_PREFIX: &str = "MBG2.";
+const VERSION: u8 = 2;
 
 pub fn parse_relay(input: &str) -> Result<RelayUrl> {
     ensure!(input.len() <= MAX_RELAY, "中继地址太长");
@@ -36,11 +36,10 @@ pub struct Invitation {
     host: String,
     room: [u8; 16],
     token: [u8; 32],
-    relay: String,
 }
 
 impl Invitation {
-    pub fn new(host: PublicKey, relay: &RelayUrl) -> Result<Self> {
+    pub fn new(host: PublicKey) -> Result<Self> {
         let mut room = [0; 16];
         let mut token = [0; 32];
         getrandom::fill(&mut room).map_err(|_| anyhow::anyhow!("无法生成房间 ID"))?;
@@ -50,7 +49,6 @@ impl Invitation {
             host: host.to_string(),
             room,
             token,
-            relay: relay.to_string(),
         })
     }
 
@@ -74,10 +72,6 @@ impl Invitation {
 
     pub fn host(&self) -> Result<PublicKey> {
         self.host.parse().context("邀请码中的房主身份无效")
-    }
-
-    pub fn relay(&self) -> Result<RelayUrl> {
-        parse_relay(&self.relay).context("邀请码中的中继地址无效")
     }
 
     pub fn request(&self, message: String) -> Result<Request> {
@@ -118,11 +112,13 @@ mod tests {
     #[test]
     fn invitation_round_trip_and_authentication() -> Result<()> {
         let host = SecretKey::from_bytes(&[11; 32]).public();
-        let relay = parse_relay("https://example.org:8443")?;
-        let original = Invitation::new(host, &relay)?;
-        let decoded = Invitation::decode(&original.encode()?)?;
+        let original = Invitation::new(host)?;
+        let code = original.encode()?;
+        let payload = URL_SAFE_NO_PAD.decode(code.strip_prefix(INVITE_PREFIX).unwrap())?;
+        let payload: serde_json::Value = serde_json::from_slice(&payload)?;
+        assert!(payload.get("relay").is_none());
+        let decoded = Invitation::decode(&code)?;
         assert_eq!(decoded.host()?, host);
-        assert_eq!(decoded.relay()?, relay);
         let mut request = decoded.request("你好 ♟️".into())?;
         assert!(original.accepts(&request));
         request.room[0] ^= 1;

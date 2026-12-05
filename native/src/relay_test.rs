@@ -42,13 +42,14 @@ async fn local_relay() -> Result<(Server, String, CaTlsConfig)> {
 async fn echo_via_local_tls_relay_with_both_udp_transports_disabled() -> Result<()> {
     let (server, relay, roots) = local_relay().await?;
     let host_roots = roots.clone();
+    let host_relay = relay.clone();
     let (send, mut events) = mpsc::unbounded_channel();
     let cancel = CancellationToken::new();
     let host_cancel = cancel.clone();
     let host = tokio::spawn(async move {
         run_with_builder(
             SecretKey::from_bytes(&[1; 32]),
-            Operation::Host { relay },
+            Operation::Host { relay: host_relay },
             true,
             host_cancel,
             |event| {
@@ -67,6 +68,7 @@ async fn echo_via_local_tls_relay_with_both_udp_transports_disabled() -> Result<
         run_with_builder(
             SecretKey::from_bytes(&[2; 32]),
             Operation::Join {
+                relay,
                 invitation,
                 message: message.clone(),
             },

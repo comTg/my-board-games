@@ -158,10 +158,11 @@ private fun QijianPage.title() = when (this) {
     QijianPage.INVITE -> "好友邀请"
     QijianPage.JOIN -> "加入房间"
     QijianPage.MATCH -> "对局"
+    QijianPage.RELAY -> "中继设置"
 }
 
 private fun QijianPage.parent() = when (this) {
-    QijianPage.DETAIL, QijianPage.MATCH, QijianPage.JOIN -> QijianPage.GAMES
+    QijianPage.DETAIL, QijianPage.MATCH, QijianPage.JOIN, QijianPage.RELAY -> QijianPage.GAMES
     QijianPage.AI_SETUP -> QijianPage.DETAIL
     QijianPage.PAIR, QijianPage.PAIR_CONFIRM, QijianPage.FRIEND_DETAIL -> QijianPage.FRIENDS
     QijianPage.INVITE -> QijianPage.INVITES
@@ -204,7 +205,13 @@ internal fun QijianTheme(content: @Composable () -> Unit) {
 }
 
 @Composable
-internal fun QijianApp(state: QijianState, dispatch: (QijianAction) -> Unit, openDiagnostics: () -> Unit) {
+internal fun QijianApp(
+    state: QijianState,
+    dispatch: (QijianAction) -> Unit,
+    openDiagnostics: () -> Unit,
+    openUpdates: (() -> Unit)? = null,
+    hasUpdate: Boolean = false,
+) {
     val page = state.page
     val navigate: (QijianPage) -> Unit = { dispatch(QijianAction.Navigate(it)) }
     val parent = page.parent()
@@ -224,7 +231,7 @@ internal fun QijianApp(state: QijianState, dispatch: (QijianAction) -> Unit, ope
                         QijianPage.INVITE -> if (state.invitation?.type == QijianInviteType.ROOM) "邀请码房间" else page.title()
                         else -> page.title()
                     }
-                    AppBar(page, pageTitle, newInvite, navigate, onMenu = { dialog = QDialog.MATCH_MENU })
+                    AppBar(page, pageTitle, newInvite, navigate, openUpdates, hasUpdate) { dialog = QDialog.MATCH_MENU }
                     Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                         AnimatedContent(
                             targetState = page,
@@ -263,6 +270,7 @@ internal fun QijianApp(state: QijianState, dispatch: (QijianAction) -> Unit, ope
                                         QijianPage.INVITE -> InvitePage(state, dispatch, navigate) { dialog = QDialog.CANCEL_INVITE }
                                         QijianPage.JOIN -> JoinPage(state, dispatch)
                                         QijianPage.MATCH -> QijianMatchPage(state, dispatch, navigate) { dialog = QDialog.RESIGN }
+                                        QijianPage.RELAY -> RelayPage(state, dispatch)
                                     }
                                 }
                             }
@@ -314,7 +322,10 @@ internal fun QijianApp(state: QijianState, dispatch: (QijianAction) -> Unit, ope
 }
 
 @Composable
-private fun AppBar(page: QijianPage, title: String, incoming: Boolean, navigate: (QijianPage) -> Unit, onMenu: () -> Unit) {
+private fun AppBar(
+    page: QijianPage, title: String, incoming: Boolean, navigate: (QijianPage) -> Unit,
+    openUpdates: (() -> Unit)?, hasUpdate: Boolean, onMenu: () -> Unit,
+) {
     val parent = page.parent()
     Row(Modifier.fillMaxWidth().heightIn(min = 60.dp).padding(horizontal = 12.dp),
         horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -326,7 +337,13 @@ private fun AppBar(page: QijianPage, title: String, incoming: Boolean, navigate:
                 }
                 Text("棋间", color = Q.green, style = QType.headline.copy(fontFamily = FontFamily.Serif, letterSpacing = 1.sp))
             }
-            QIconButton("mail", if (incoming) "查看邀请，有新邀请" else "查看邀请", badge = incoming) { navigate(QijianPage.INVITES) }
+            Row {
+                if (page == QijianPage.GAMES && openUpdates != null) {
+                    QIconButton("download", if (hasUpdate) "应用更新，有新版本" else "应用更新",
+                        badge = hasUpdate, onClick = openUpdates)
+                }
+                QIconButton("mail", if (incoming) "查看邀请，有新邀请" else "查看邀请", badge = incoming) { navigate(QijianPage.INVITES) }
+            }
         } else {
             QIconButton("back", "返回") { navigate(parent) }
             Text(title,
@@ -635,8 +652,44 @@ private fun Games(state: QijianState, navigate: (QijianPage) -> Unit, openGame: 
         GameRow(game) { openGame(game) }
     }
     Section("加入好友房间")
+    RelayLink(state, navigate)
     LinkCard("输入游戏邀请码", "不用先配对，也能下一盘", "link") { navigate(QijianPage.JOIN) }
     QButton("联机诊断", Modifier.fillMaxWidth(), QTone.GHOST, onClick = diagnostics)
+}
+
+@Composable
+private fun RelayLink(state: QijianState, navigate: (QijianPage) -> Unit) {
+    LinkCard("中继设置", if (state.relayAddress == null) "联机前，请和好友配置同一个中继" else "已配置 · 地址仅保存在本机", "link") {
+        navigate(QijianPage.RELAY)
+    }
+}
+
+@Composable
+private fun RelayPage(state: QijianState, dispatch: (QijianAction) -> Unit) {
+    var input by rememberSaveable(state.relayAddress) { mutableStateOf(state.relayAddress.orEmpty()) }
+    val focus = LocalFocusManager.current
+    QHeading("联机中继", "和好友填写同一个 iroh 中继地址。地址不会放进配对码或邀请码。")
+    QCard {
+        OutlinedTextField(input, { if (it.length <= 512) input = it }, Modifier.fillMaxWidth(),
+            label = { Text("HTTPS 中继地址") }, placeholder = { Text("https://relay.example.org") },
+            singleLine = true, enabled = state.canChangeRelay, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
+        QMeta(when {
+            state.relayAddress == null -> "未配置 · 不影响离线人机"
+            state.ready -> "已连接中继"
+            else -> "正在连接中继…"
+        })
+        if (!state.canChangeRelay) QMeta("请先结束联机对局、邀请或配对。")
+        QButton("保存中继地址", Modifier.fillMaxWidth(), enabled = state.canChangeRelay && input.isNotBlank()) {
+            focus.clearFocus()
+            dispatch(QijianAction.SetRelay(input))
+        }
+        if (state.relayAddress != null) {
+            QButton("清除中继地址", Modifier.fillMaxWidth(), QTone.GHOST, enabled = state.canChangeRelay) {
+                focus.clearFocus()
+                dispatch(QijianAction.SetRelay(null))
+            }
+        }
+    }
 }
 
 @Composable
@@ -711,6 +764,7 @@ private fun PlayBlocker(state: QijianState, navigate: (QijianPage) -> Unit) {
     when {
         match != null && match.result == null -> LinkCard("返回当前对局", "继续这盘${match.game.title}", "grid") { navigate(QijianPage.MATCH) }
         invite?.isActive() == true -> LinkCard("查看当前邀请", "${invite.game.title} · ${invite.label()}", "mail") { navigate(QijianPage.INVITE) }
+        state.relayAddress == null -> RelayLink(state, navigate)
         !state.ready -> QMeta("联机服务尚未就绪。")
     }
 }
@@ -756,6 +810,7 @@ private fun FriendsList(state: QijianState, dispatch: (QijianAction) -> Unit, na
     } else {
         Empty("还没有配对好友", "把配对码分享给好友，双方确认后就能互相邀请。", "friends", "添加好友") { navigate(QijianPage.PAIR) }
     }
+    if (state.friendId == null || state.relayAddress != null) RelayLink(state, navigate)
     if (state.pairPeer != null) {
         Section("待确认")
         LinkCard("查看配对请求", "双方确认后才保存配对", "link") { navigate(QijianPage.PAIR_CONFIRM) }
@@ -803,7 +858,8 @@ private fun PairPage(state: QijianState, dispatch: (QijianAction) -> Unit, navig
     QCard {
         CodeForm("对方的配对码", "粘贴或输入配对码", if (state.busy) "正在请求…" else "请求配对", !state.busy) { dispatch(QijianAction.EnterPair(it)) }
     }
-    if (!state.ready) QMeta("联机服务尚未就绪。")
+    if (state.relayAddress == null) RelayLink(state, navigate)
+    else if (!state.ready) QMeta("联机服务尚未就绪。")
 }
 
 @Composable
@@ -1062,6 +1118,7 @@ private fun QIcon(name: String, color: Color, modifier: Modifier = Modifier.size
             "link" -> { poly(10, 8, 14, 4, 18, 4, 19, 8, 15, 12); poly(14, 16, 10, 20, 6, 20, 5, 16, 9, 12); line(9, 15, 15, 9) }
             "copy" -> { rect(8, 8, 12, 13); poly(4, 16, 4, 4, 15, 4) }
             "share" -> { poly(5, 13, 5, 20, 19, 20, 19, 13); poly(8, 8, 12, 4, 16, 8); line(12, 4, 12, 15) }
+            "download" -> { poly(5, 15, 5, 20, 19, 20, 19, 15); poly(8, 10, 12, 14, 16, 10); line(12, 4, 12, 14) }
             "book" -> { poly(12, 7, 9, 5, 3, 5, 3, 18, 9, 18, 12, 20, 15, 18, 21, 18, 21, 5, 15, 5, 12, 7, 12, 20) }
             "clock" -> { ring(12, 12, 8f); poly(12, 7, 12, 12, 15, 14) }
             "cpu" -> {

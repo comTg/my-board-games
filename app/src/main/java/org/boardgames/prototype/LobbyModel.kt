@@ -13,9 +13,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-internal const val DEFAULT_RELAY = "https://192.0.2.1"
-internal const val DOMAIN_RELAY = "https://relay.example.invalid"
-
 internal data class LobbyState(
     val status: String = "选择建房或加入",
     val busy: Boolean = false,
@@ -48,20 +45,22 @@ internal class LobbyModel(private val app: Application) : AndroidViewModel(app) 
     val friends = mutableFriends.asStateFlow()
     private var job: Job? = null
     private var foreground = false
+    private var configuredRelay: String? = null
     private var friendHandle = 0L
 
     fun host(relay: String, relayOnly: Boolean) = start("正在启动房间…", relayOnly) { key ->
         NativeTransport.startHost(key, relay, relayOnly)
     }
 
-    fun join(invitation: String, relayOnly: Boolean, message: String) = start("正在读取邀请…", relayOnly) { key ->
-        NativeTransport.startJoin(key, invitation, relayOnly, message)
+    fun join(relay: String, invitation: String, relayOnly: Boolean, message: String) = start("正在读取邀请…", relayOnly) { key ->
+        NativeTransport.startJoin(key, relay, invitation, relayOnly, message)
     }
 
     fun stop() { job?.cancel() }
 
-    fun setForeground(active: Boolean) {
+    fun setForeground(active: Boolean, relay: String? = null) {
         foreground = active
+        configuredRelay = relay
         if (active) startFriends() else if (mutableFriends.value.visible) stop()
     }
 
@@ -105,7 +104,8 @@ internal class LobbyModel(private val app: Application) : AndroidViewModel(app) 
     fun startFriends() {
         val panel = mutableFriends.value
         val friend = panel.friend ?: return
-        if (!foreground || !panel.visible || mutableState.value.busy) return
+        if (!foreground || !panel.visible || mutableState.value.busy || configuredRelay == null ||
+            parseRelayAddress(friend.relay) != configuredRelay) return
         mutableFriends.value = FriendPanel(friend, status = "正在连接中继…")
         start("", friend.relayOnly, friendMode = true) { key ->
             NativeTransport.startFriends(key, friend.relay, friend.id, friend.relayOnly)
