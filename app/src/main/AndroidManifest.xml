@@ -1,12 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
     <application
         android:name=".QijianApplication"
         android:allowBackup="false"
         android:icon="@drawable/chess_room_icon"
         android:label="棋间"
-        android:theme="@android:style/Theme.Material.Light.NoActionBar"
+        android:theme="@style/Theme.Qijian.Pixel"
         android:usesCleartextTraffic="false">
         <activity
             android:name=".MainActivity"

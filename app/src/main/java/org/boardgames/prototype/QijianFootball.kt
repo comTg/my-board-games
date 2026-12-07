@@ -9,8 +9,6 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,24 +20,23 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -59,9 +56,11 @@ private val PitchLight = Color(0xFFDDF2CB)
 private val PitchDark = Color(0xFFB7DE9D)
 private val PitchInk = Color(0xFF2F4A1C)
 private val PitchGold = Color(0xFFE8A33D)
-private val PitchClay = Color(0xFFC23B5E)
-private val PeerClay = Color(0xFFE98A6B)
-private val PitchShade = Color(0xFF786446)
+private val PitchRed = Color(0xFFC23B5E)
+private val PitchFrameGreen = Color(0xFFCEE7B9)
+private val HomeKit = Color(0xFF5DCB9A)
+private val AwayKit = Color(0xFFF29377)
+private val TokenInk = Color(0xFF252D4A)
 
 /** A cell, or the goal box a shot ends in. */
 private data class Spot(val cell: Int = -1, val goalRow: Int = 0) {
@@ -208,7 +207,7 @@ internal fun FootballMatchPage(
         }
         FootballHint(view, why, over, revealing, revealDone, step, recap, lost, playable, iHold)
         view.fault?.let { fault ->
-            Row(Modifier.fillMaxWidth().qClay(RoundedCornerShape(18.dp), SolidColor(Q.ochreSoft), 3.dp).padding(12.dp)) {
+            Row(Modifier.fillMaxWidth().qPanel(face = Q.ochreSoft, stroke = Q.ochre).padding(12.dp)) {
                 QMeta(fault, color = Q.ochre)
             }
         }
@@ -342,9 +341,8 @@ private fun pitchDescription(view: FootballView, frame: PitchFrame, seat: Int, p
 private fun FootballBand(view: FootballView, seat: Int, peerName: String, over: Boolean, revealing: Boolean) {
     val position = view.position
     val holder = position.holder
-    val shape = RoundedCornerShape(22.dp)
     Row(
-        Modifier.fillMaxWidth().qClay(shape, SolidColor(Q.surface), 6.dp)
+        Modifier.fillMaxWidth().qPanel()
             .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -355,9 +353,10 @@ private fun FootballBand(view: FootballView, seat: Int, peerName: String, over: 
                 view.draft != null -> "已选好"
                 else -> "选择中"
             })
-        Column(Modifier.widthIn(min = 74.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("${position.score(seat)} : ${position.score(FootballRules.other(seat))}", color = Q.ink,
-                fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp)
+        Column(Modifier.widthIn(min = 74.dp).qPanel(face = Q.paper, depth = 0.dp)
+            .padding(horizontal = 4.dp, vertical = 3.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("${position.score(seat)} : ${position.score(FootballRules.other(seat))}", color = Q.gold,
+                fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, fontSize = 22.sp, lineHeight = 26.sp)
             Text("第 ${position.round} / ${FootballRules.MAX_ROUNDS} 回合", color = Q.muted,
                 fontSize = 10.5.sp, lineHeight = 14.sp)
         }
@@ -375,9 +374,9 @@ private fun FootballBand(view: FootballView, seat: Int, peerName: String, over: 
 @Composable
 private fun FootballSeat(modifier: Modifier, name: String, self: Boolean, holder: Boolean, cooling: Boolean, status: String) {
     Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        QCritter(if (self) QCritter.FROG else QCritter.FOX, if (holder) QMood.HAPPY else QMood.CALM, Modifier.size(34.dp))
+        Canvas(Modifier.size(26.dp)) { drawFootballToken(center, size.minDimension / 2, self) }
         Column(Modifier.weight(1f)) {
-            Text("$name · ${if (holder) "持球" else "防守"}", color = Q.ink, fontWeight = FontWeight.Bold,
+            Text("$name · ${if (holder) "持球" else "防守"}", color = if (holder) Q.gold else Q.ink, fontWeight = FontWeight.Bold,
                 fontSize = 12.sp, lineHeight = 16.sp, maxLines = 1)
             Text(status, color = Q.muted, fontSize = 10.5.sp, lineHeight = 14.sp, maxLines = 1)
             if (cooling) Text("抢断冷却", color = Q.ochre, fontSize = 10.sp, lineHeight = 13.sp,
@@ -419,13 +418,13 @@ private fun FootballHint(
     }
     val warn = why != null || lost || !playable || view.fault != null
     Row(
-        Modifier.fillMaxWidth().qClay(RoundedCornerShape(18.dp), SolidColor(if (warn) Q.ochreSoft else Q.surface), 3.dp)
+        Modifier.fillMaxWidth().qPanel(face = if (warn) Q.ochreSoft else Q.surface, stroke = if (warn) Q.ochre else Q.line)
             .padding(horizontal = 11.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(phase, Modifier.clip(CircleShape).background(if (warn) Q.ochre else Q.green)
+        Text(phase, Modifier.background(if (warn) Q.ochreSoft else Q.leaf, QStepShape)
             .padding(horizontal = 8.dp, vertical = 2.dp),
-            color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 15.sp)
+            color = if (warn) Q.ochre else Q.green, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 15.sp)
         QMeta(text, Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
             color = if (warn) Q.ochre else Q.ink2)
     }
@@ -450,12 +449,12 @@ private fun FootballCommands(view: FootballView, enabled: Boolean, holder: Boole
                 else -> false
             }
             val on = view.draftKind == kind
-            val shape = RoundedCornerShape(20.dp)
             Column(
                 Modifier.weight(1f).heightIn(min = 54.dp)
-                    .qClay(shape, SolidColor(if (on) Q.leaf else if (off) Q.surface2 else Q.surface), if (on) 6.dp else 3.dp)
                     .then(if (enabled) Modifier.clickable(role = Role.Button) { pick(kind) } else Modifier)
                     .semantics { contentDescription = "$name，$sub${if (off) "，当前不可用" else ""}" }
+                    .qPanel(face = if (on) Q.leaf else if (off) Q.surface2 else Q.surface,
+                        stroke = if (on) Q.leaf2 else Q.line)
                     .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center,
             ) {
@@ -481,9 +480,9 @@ private fun FootballReveal(
     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         kinds.forEachIndexed { index, kind ->
             val on = step == index
-            Text(names[kind], Modifier.clip(CircleShape).background(if (on) Q.green else Q.surface2)
+            Text(names[kind], Modifier.background(if (on) Q.leaf else Q.surface2, QStepShape)
                 .padding(horizontal = 8.dp, vertical = 2.dp),
-                color = if (on) Q.onGreen else Q.muted, fontSize = 11.sp, lineHeight = 15.sp,
+                color = if (on) Q.green else Q.muted, fontSize = 11.sp, lineHeight = 15.sp,
                 fontWeight = if (on) FontWeight.Bold else FontWeight.Normal)
         }
     }
@@ -491,8 +490,7 @@ private fun FootballReveal(
 
 @Composable
 private fun FootballRevealCard(modifier: Modifier, title: String, command: String, peer: Boolean) {
-    val shape = RoundedCornerShape(20.dp)
-    Column(modifier.qClay(shape, SolidColor(Q.surface), 3.dp)
+    Column(modifier.qPanel()
         .padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(title, color = Q.ink, fontWeight = FontWeight.Bold, fontSize = 13.sp, lineHeight = 18.sp)
         Text(command, color = if (peer) Q.ochre else Q.green, fontWeight = FontWeight.Bold,
@@ -510,21 +508,15 @@ private fun FootballResult(match: QijianMatch, view: FootballView, peerName: Str
         else -> "这局和了"
     }
     val win = match.result == QijianResult.WIN
-    val shape = RoundedCornerShape(30.dp)
-    val face = if (win) Brush.verticalGradient(listOf(Color(0xFFF6FCEE), Color(0xFFE4F2D4)))
-        else Brush.verticalGradient(listOf(Q.surface, Q.surface2))
-    Box(Modifier.fillMaxWidth().qClay(shape, face, 10.dp).semantics { liveRegion = LiveRegionMode.Polite }) {
+    Box(Modifier.fillMaxWidth().qPanel(stroke = if (win) Q.gold else Q.line, depth = 4.dp)
+        .semantics { liveRegion = LiveRegionMode.Polite }) {
         if (win) WinConfetti()
         Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text("终场 · 第 ${position.round} 回合", color = if (win) Q.green else Q.muted, style = QType.label)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(title, Modifier.semantics { heading() }, color = Q.ink,
+                Text(title, Modifier.weight(1f).semantics { heading() }, color = if (win) Q.gold else Q.ink,
                     fontWeight = FontWeight.Bold, fontSize = 30.sp, lineHeight = 35.sp)
-                QCritter(BoardGame.FOOTBALL.critter(), when (match.result) {
-                    QijianResult.WIN -> QMood.HAPPY
-                    QijianResult.LOSS -> QMood.SAD
-                    else -> QMood.CALM
-                }, Modifier.size(58.dp))
+                QGameSprite(BoardGame.FOOTBALL, Modifier.size(42.dp))
             }
             Text(match.reason ?: "对局已结束。", color = Q.ink2, style = QType.caption)
             Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -541,7 +533,7 @@ private fun FootballResult(match: QijianMatch, view: FootballView, peerName: Str
 
 @Composable
 private fun FootballStat(modifier: Modifier, name: String, outcome: String, winner: Boolean) {
-    Column(modifier.background(if (winner) Q.leaf else Q.surface2, RoundedCornerShape(16.dp))
+    Column(modifier.background(if (winner) Q.leaf else Q.surface2, QStepShape)
         .padding(horizontal = 10.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(1.dp)) {
         Text(name, color = if (winner) Q.onGreen else Q.ink, fontWeight = FontWeight.Bold,
             fontSize = 14.sp, lineHeight = 19.sp)
@@ -565,7 +557,7 @@ private fun FootballCursor(view: FootballView, seat: Int, pick: (Int) -> Unit) {
         val column = (cursor % FootballRules.COLS + dColumn * FootballRules.dir(seat)).coerceIn(0, FootballRules.COLS - 1)
         cursor = row * FootballRules.COLS + column
     }
-    Row(Modifier.fillMaxWidth().qClay(RoundedCornerShape(22.dp), SolidColor(Q.surface), 4.dp)
+    Row(Modifier.fillMaxWidth().qPanel()
         .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         QMeta("方向选点\n${FootballRules.label(cursor)} · ${if (cursor in options) "可选" else "不可选"}",
@@ -593,7 +585,6 @@ private fun FootballPitch(
     enabled: Boolean,
     onSpot: (Spot) -> Unit,
 ) {
-    val shape = RoundedCornerShape(22.dp)
     val latest by rememberUpdatedState(onSpot)
     val labelPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -601,9 +592,12 @@ private fun FootballPitch(
             textAlign = Paint.Align.CENTER
         }
     }
+    // Keep the command buttons within reach instead of letting the tall pitch fill the viewport.
+    val maxWidth = (LocalConfiguration.current.screenHeightDp * .52f * PitchWidth / PitchHeight).dp
+        .coerceIn(220.dp, 340.dp)
     Canvas(
-        Modifier.widthIn(max = 380.dp).fillMaxWidth().aspectRatio(PitchWidth / PitchHeight)
-            .qClay(shape, SolidColor(PitchLight), 8.dp)
+        Modifier.widthIn(max = maxWidth).fillMaxWidth().aspectRatio(PitchWidth / PitchHeight)
+            .qPanel(face = PitchFrameGreen, stroke = PitchInk, depth = 0.dp)
             .semantics { contentDescription = description }
             .then(if (enabled) Modifier.pointerInput(seat, pickable, pickableGoals) {
                 awaitEachGesture {
@@ -637,12 +631,11 @@ private fun FootballPitch(
         fun spotCenter(spot: Spot) =
             if (spot.isGoal) goalCenter(spot.goalRow, frame.goalSide == seat) else centerOf(spot.cell)
 
-        drawRoundRect(Brush.linearGradient(listOf(PitchLight, PitchDark)), Offset(x0, y0),
-            Size(pitchWidth, pitchHeight), CornerRadius(10 * unit))
+        drawRect(PitchLight, Offset(x0, y0), Size(pitchWidth, pitchHeight))
         for (column in 0 until FootballRules.COLS) {
             if (column % 2 == 1) drawRect(PitchDark.copy(alpha = .55f), Offset(x0, yOf(column)), Size(pitchWidth, cell))
         }
-        val hair = PitchInk.copy(alpha = .08f)
+        val hair = PitchInk.copy(alpha = .20f)
         for (row in 1 until FootballRules.ROWS) {
             drawLine(hair, Offset(xOf(row), y0), Offset(xOf(row), y0 + pitchHeight), .7.dp.toPx())
         }
@@ -654,8 +647,8 @@ private fun FootballPitch(
             val zoneTop = if (top) y0 else y0 + pitchHeight - 2 * cell
             val zone = Offset(x0 + 3 * unit, zoneTop + 3 * unit)
             val zoneSize = Size(pitchWidth - 6 * unit, 2 * cell - 6 * unit)
-            drawRoundRect(PitchInk.copy(alpha = .035f), zone, zoneSize, CornerRadius(9 * unit))
-            drawRoundRect(PitchInk.copy(alpha = .3f), zone, zoneSize, CornerRadius(9 * unit),
+            drawRect(PitchInk.copy(alpha = .045f), zone, zoneSize)
+            drawRect(PitchInk.copy(alpha = .45f), zone, zoneSize,
                 style = Stroke(1.dp.toPx(), pathEffect = dash))
             labelPaint.textSize = 9 * unit
             labelPaint.color = PitchInk.copy(alpha = .6f).toArgb()
@@ -668,12 +661,12 @@ private fun FootballPitch(
         for (top in listOf(true, false)) {
             for (goalRow in FootballRules.GOAL_ROWS) {
                 val at = goalTopLeft(goalRow, top)
-                drawRoundRect(PitchShade.copy(alpha = .12f), at + Offset(0f, 1.5f * unit), goalSize, CornerRadius(7 * unit))
-                drawRoundRect(Color(0xFFFFFDF7), at, goalSize, CornerRadius(7 * unit))
+                drawRect(PitchInk.copy(alpha = .27f), at + Offset(0f, 2f * unit), goalSize)
+                drawRect(Color(0xFFFFFDF7), at, goalSize)
                 if ((frame.goalSide == seat) == top && goalRow in pickableGoals) {
                     val chosen = selectedGoal == goalRow
-                    drawRoundRect(PitchGold.copy(alpha = if (chosen) .4f else .16f), at, goalSize, CornerRadius(7 * unit))
-                    drawRoundRect(if (chosen) PitchClay else PitchGold, at, goalSize, CornerRadius(7 * unit),
+                    drawRect(PitchGold.copy(alpha = if (chosen) .4f else .16f), at, goalSize)
+                    drawRect(if (chosen) PitchRed else PitchGold, at, goalSize,
                         style = Stroke(if (chosen) 2.2f * unit else 1.5f * unit, pathEffect = if (chosen) null else dash))
                 }
                 labelPaint.textSize = 10 * unit
@@ -694,14 +687,14 @@ private fun FootballPitch(
         fun cellRect(cellIndex: Int, fill: Color, stroke: Color, width: Float, dashed: Boolean) {
             val at = Offset(xOf(cellIndex / FootballRules.COLS) + 4 * unit, yOf(cellIndex % FootballRules.COLS) + 4 * unit)
             val box = Size(cell - 8 * unit, cell - 8 * unit)
-            drawRoundRect(fill, at, box, CornerRadius(9 * unit))
-            drawRoundRect(stroke, at, box, CornerRadius(9 * unit),
+            drawRect(fill, at, box)
+            drawRect(stroke, at, box,
                 style = Stroke(width, pathEffect = if (dashed) dash else null))
         }
-        val tone = if (guess) PitchClay else PitchInk
+        val tone = if (guess) PitchRed else PitchInk
         for (cellIndex in pickable) cellRect(cellIndex, tone.copy(alpha = .10f), tone.copy(alpha = .55f), 1.4f * unit, true)
-        frame.block?.let { cellRect(it, PitchClay.copy(alpha = .16f), PitchClay, 1.8f * unit, false) }
-        frame.tackle?.let { cellRect(it, PitchClay.copy(alpha = .28f), PitchClay, 2.2f * unit, false) }
+        frame.block?.let { cellRect(it, PitchRed.copy(alpha = .16f), PitchRed, 1.8f * unit, false) }
+        frame.tackle?.let { cellRect(it, PitchRed.copy(alpha = .28f), PitchRed, 2.2f * unit, false) }
         selected?.let { cellRect(it, tone.copy(alpha = .28f), tone, 2.2f * unit, false) }
         if (frame.path.size > 1) {
             val points = frame.path.map { spotCenter(it) }
@@ -713,25 +706,36 @@ private fun FootballPitch(
         val radius = 14 * unit
         val me = centerOf(if (seat == 1) frame.p1 else frame.p2)
         val peer = centerOf(if (seat == 1) frame.p2 else frame.p1)
-        drawCircle(PitchShade.copy(alpha = .18f), radius, me + Offset(0f, radius * .12f))
-        drawCircle(Color(0xFFEAF6DE), radius, me)
-        drawCircle(PitchInk.copy(alpha = .45f), radius, me, style = Stroke(1.4f * unit))
-        qDrawCritter(QCritter.FROG, me, radius * .8f, QMood.HAPPY)
-        drawRoundRect(PitchShade.copy(alpha = .18f), peer - Offset(radius, radius) + Offset(0f, radius * .12f),
-            Size(radius * 2, radius * 2), CornerRadius(8 * unit))
-        drawRoundRect(Color(0xFFFFEFE6), peer - Offset(radius, radius), Size(radius * 2, radius * 2), CornerRadius(8 * unit))
-        drawRoundRect(PeerClay, peer - Offset(radius, radius), Size(radius * 2, radius * 2), CornerRadius(8 * unit),
-            style = Stroke(1.4f * unit))
-        qDrawCritter(QCritter.FOX, peer, radius * .8f, QMood.CALM)
+        drawFootballToken(me, radius, self = true)
+        drawFootballToken(peer, radius, self = false)
         val ball = spotCenter(frame.ball) + Offset(cell * .275f, cell * .275f)
-        drawCircle(PitchShade.copy(alpha = .2f), 6.2f * unit, ball + Offset(0f, 1f * unit))
-        drawCircle(Color.White, 6.2f * unit, ball)
-        drawCircle(Color(0xFF4A433B), 6.2f * unit, ball, style = Stroke(1.3f * unit))
-        drawCircle(Color(0xFF4A433B), .8f * unit, ball + Offset(-2f * unit, -1.2f * unit))
-        drawCircle(Color(0xFF4A433B), .8f * unit, ball + Offset(2f * unit, -1.2f * unit))
-        drawArc(Color(0xFF4A433B), 20f, 140f, false, ball + Offset(-3f * unit, -1.6f * unit),
-            Size(6f * unit, 5f * unit), style = Stroke(1.1f * unit))
+        val dot = 2.2f * unit
+        val origin = ball - Offset(dot * 2.5f, dot * 2.5f)
+        drawRect(TokenInk, origin + Offset(dot, 0f), Size(3 * dot, 5 * dot))
+        drawRect(TokenInk, origin + Offset(0f, dot), Size(5 * dot, 3 * dot))
+        drawRect(Color.White, origin + Offset(dot, dot), Size(3 * dot, 3 * dot))
+        drawRect(TokenInk, origin + Offset(2 * dot, 2 * dot), Size(dot, dot))
     }
+}
+
+/** Match the seat badge to the token on the pitch. The kits differ by both silhouette and colour. */
+private fun DrawScope.drawFootballToken(at: Offset, radius: Float, self: Boolean) {
+    val pixel = 2f * radius / 7f
+    val origin = at - Offset(radius, radius)
+    fun block(color: Color, x: Int, y: Int, w: Int, h: Int) =
+        drawRect(color, origin + Offset(x * pixel, y * pixel), Size(w * pixel, h * pixel))
+
+    if (self) {
+        block(TokenInk, 1, 0, 5, 7)
+        block(TokenInk, 0, 1, 7, 5)
+        block(HomeKit, 2, 1, 3, 5)
+        block(HomeKit, 1, 2, 5, 3)
+    } else {
+        block(TokenInk, 0, 0, 7, 7)
+        block(AwayKit, 1, 1, 5, 5)
+    }
+    block(TokenInk, 2, 3, 3, 1)
+    if (!self) block(TokenInk, 3, 2, 1, 3)
 }
 
 private fun spotAt(point: Offset, width: Float, height: Float, seat: Int): Spot? {
