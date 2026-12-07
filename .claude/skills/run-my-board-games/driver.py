@@ -7,12 +7,14 @@ from pathlib import Path
 import re
 import shutil
 import socket
+import struct
 import subprocess
 import sys
 import tempfile
 import time
 import uuid
 import xml.etree.ElementTree as ET
+import zlib
 
 ROOT = Path(__file__).resolve().parents[3]
 APP = "org.boardgames.prototype"
@@ -20,8 +22,8 @@ ACTIVITY = APP + "/.MainActivity"
 APK = ROOT / "app/build/run-skill/outputs/apk/debug/app-debug.apk"
 IMAGE = "system-images;android-36;default;x86_64"
 CODE = re.compile(
-    r"MBG[12]\.[A-Za-z0-9_-]+|QJ-(?:[PG]1|G2\.(?:reversi|tic-tac-toe|connect-four|xiangqi|instruction-football|quoridor))"
-    r"\.[0-9a-f]{64}\.[0-9a-f]{32}"
+    r"MBG[12]\.[A-Za-z0-9_-]+|QJ-(?:[PG]1|G2\.(?:reversi|tic-tac-toe|connect-four|xiangqi|"
+    r"football|instruction-football|quoridor))\.[0-9a-f]{64}\.[0-9a-f]{32}"
 )
 BOARDS = {
     # Description prefix, columns, rows, intersection-based taps.
@@ -128,7 +130,7 @@ class Device:
     def adb(self, *args, timeout=25):
         return self.sdk.command(self.sdk.adb, "-s", self.serial, *args, timeout=timeout)
 
-    def launch(self, stack, apk, *, offline=False):
+    def launch(self, stack, apk, *, offline=False, camera_image=None):
         scratch = stack.enter_context(tempfile.TemporaryDirectory(prefix="mbg-avd-", ignore_cleanup_errors=True))
         env = dict(self.sdk.env, ANDROID_AVD_HOME=scratch)
         run((self.sdk.avdmanager, "create", "avd", "--name", self.avd, "--package", IMAGE,
@@ -136,9 +138,10 @@ class Device:
         port = self.sdk.free_port()
         self.serial = f"emulator-{port}"
         logfile = stack.enter_context((self.out / f"emulator-{self.name}.log").open("wb"))
+        camera = ["-camera-back", f"imagefile:{camera_image}"] if camera_image is not None else []
         self.process = subprocess.Popen(
             [str(self.sdk.emulator), "-avd", self.avd, "-port", str(port), "-no-window", "-no-audio",
-             "-no-snapshot", "-no-boot-anim", "-gpu", "swiftshader"],
+             "-no-snapshot", "-no-boot-anim", "-gpu", "swiftshader", *camera],
             env=env, stdin=subprocess.DEVNULL, stdout=logfile, stderr=subprocess.STDOUT,
         )
         stack.callback(self.stop)
@@ -169,7 +172,10 @@ class Device:
         try:
             self.wait_text("进入棋桌", 90)
         except DriverError:
-            self.screenshot(f"startup-{self.name}.png")
+            try:
+                self.screenshot(f"startup-{self.name}.png")
+            except DriverError:
+                pass  # Preserve the startup error if the app is not visible.
             raise
 
     def wait_offline(self):
@@ -206,6 +212,15 @@ class Device:
         result = self.adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
                           "-c", "android.intent.category.LAUNCHER", "-n", ACTIVITY)
         if b"Status: ok" not in result:
+            if b"Status: timeout" in result:
+                # A cold emulator may draw its first frame after am start's own deadline.
+                try:
+                    self.wait_text("进入棋桌", 45)
+                    return
+                except DriverError:
+                    pass
+            crash = self.adb("logcat", "-d", "-b", "crash")
+            (self.out / f"app-{self.name}-crash.log").write_text(render(crash), encoding="utf-8")
             raise DriverError(f"无法启动测试应用：{render(result)}")
 
     def tree(self):
@@ -362,7 +377,7 @@ class Device:
             raise DriverError(f"{self.name} 的仅中继模式未开启")
 
     def share_code(self, label="分享邀请"):
-        self.click(label)
+        self.click_scrolled(label)
 
         def preview():
             for n in self.tree():
@@ -375,6 +390,48 @@ class Device:
         # Do not choose a share target or touch the clipboard.
         self.adb("shell", "input", "keyevent", "KEYCODE_BACK")
         return code
+
+    def pair_camera_image(self, destination):
+        # Feed the camera the QR exactly as drawn on another device, without decoding it here.
+        x0, y0, x1, y1 = bounds(self.wait_text("好友配对二维码"))
+        raw = self.adb("exec-out", "screencap")
+        width, height, format_id = struct.unpack_from("<III", raw)
+        header_size = len(raw) - width * height * 4
+        if format_id != 1 or header_size not in (12, 16) or not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+            raise DriverError("配对二维码截图不是预期的 RGBA 格式或不完整")
+        # The Pixel 6 imagefile camera's portrait preview shifts a square source right.
+        # Pad asymmetrically so the captured code lands inside the scanner's central frame.
+        padding = (x1 - x0) // 2
+        left = padding // 7
+        image_width, image_height = x1 - x0 + 2 * padding, y1 - y0 + 2 * padding
+        left_margin, right_margin = b"\xff" * (4 * left), b"\xff" * (4 * (2 * padding - left))
+        blank = (b"\x00" + b"\xff" * (4 * image_width)) * padding
+        rows = b"".join(b"\x00" + left_margin + raw[header_size + 4 * (y * width + x0):header_size + 4 * (y * width + x1)] + right_margin
+                        for y in range(y0, y1))
+
+        def chunk(kind, data):
+            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+        destination.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", image_width, image_height, 8, 6, 0, 0, 0))
+                                + chunk(b"IDAT", zlib.compress(blank + rows + blank)) + chunk(b"IEND", b""))
+
+    def scan_pair_qr(self):
+        self.click("扫一扫")
+
+        def scanned():
+            nodes = self.tree()
+            labels = {text(n) for n in nodes}
+            if "确认是好友" in labels:
+                return True
+            for label in labels:
+                if label in ("无法扫码", "配对码无效，请核对后重试。") or label.startswith(("配对码已失效", "连不上好友设备", "好友正在处理")):
+                    raise DriverError(f"{self.name} 扫码配对失败：{label}")
+            permission = next((n for n in nodes if n.get("resource-id", "").endswith(":id/permission_allow_foreground_only_button")), None)
+            if permission is not None:
+                self.tap(permission)
+            return False
+
+        poll(f"{self.name} 扫到二维码并进入确认页", scanned, 45)
 
     def screenshot(self, name):
         # Only capture the controlled emulator; no personal device or ingress token is in shot.
@@ -408,6 +465,12 @@ def smoke(a):
     a.click("好友")
     a.wait_text("还没有配对好友")
     a.screenshot("friends.png")
+    a.click("添加好友")
+    a.wait_text("扫一扫")
+    a.wait_text("显示二维码")
+    a.wait_text("对方的配对码")
+    a.screenshot("add-friend.png")
+    a.click("返回")
     a.click("邀请")
     a.wait_text("暂时没有邀请")
     a.screenshot("invites.png")
@@ -585,21 +648,149 @@ def relay(a, b):
     print("通过：配对可跨重启保留、状态从离线恢复在线、应用内邀请送达。")
 
 
-def pair(a, b):
-    for device in (a, b):
+def open_add_friend(device):
+    if device.find("添加好友") is None:
         device.click("好友")
-        device.click("添加好友")
-    a.click("生成配对码")
+    device.click("添加好友")
+
+
+def confirm_pair(a, b, screenshot):
+    a.wait_text("确认是好友")
+    label = poll("配对页显示对方设备尾号", lambda: next((
+        text(node).replace("对方设备尾号", "好友", 1) for node in a.nodes()
+        if text(node).startswith("对方设备尾号 · ")
+    ), None))
+    a.screenshot(screenshot)
+    for device in (a, b):
+        device.click("确认是好友")
+    a.wait_text(label, 35)
+    b.wait_text("已配对设备", 35)
+    b.wait_text("在线", 35)
+    return label
+
+
+def pair(a, b, screenshot="pair-confirm.png"):
+    for device in (a, b):
+        open_add_friend(device)
+    a.click("显示二维码")
+    a.wait_text("好友配对二维码")
     code = a.share_code("分享配对码")
     b.enter_code(code)
     b.click("请求配对")
-    a.wait_text("确认是好友")
-    a.screenshot("pair-confirm.png")
-    for device in (a, b):
-        device.click("确认是好友")
-    for device in (a, b):
-        device.wait_text("已配对设备", 35)
-        device.wait_text("在线", 35)
+    label = confirm_pair(a, b, screenshot)
+    a.wait_text("在线", 35)
+    return label
+
+
+def invite_from_game(device, friend):
+    device.click_scrolled("邀请好友")
+    # A single paired friend is invited directly. With several, select the
+    # friend returned by pair() rather than relying on roster order.
+    def invite_page():
+        labels = {text(node) for node in device.nodes()}
+        if "选择好友" in labels:
+            return "choose"
+        if labels & {"正在发送", "等待好友接受", "邀请未送达", "好友正在忙"}:
+            return "sent"
+        return None
+
+    if poll(f"{device.name} 选择好友或发出邀请", invite_page) == "choose":
+        device.click_scrolled(friend)
+
+
+def friends_three(a, sdk, stack, staged_apk, address):
+    def roster(expected):
+        def matches():
+            labels = [text(n) for n in a.nodes()]
+            friends = {label for label in labels if re.fullmatch(r"好友 · [0-9a-f]{8}", label)}
+            return friends == expected and labels.count("在线") == len(expected)
+
+        poll(f"a 的 {len(expected)} 台已配对设备全部在线", matches, 45)
+
+    def invite(peer, label, *, choose=True, screenshot):
+        a.click("游戏")
+        a.click_scrolled("进入棋桌")
+        a.click_scrolled("邀请好友")
+        if choose:
+            a.wait_text("选择好友")
+            a.click(label)
+        peer.wait_text("收到五子棋邀请")
+        peer.click("接受邀请")
+        a.wait_text("轮到你落子")
+        peer.wait_text("轮到对手落子")
+        a.tap_cell(7, 7, 0)
+        a.confirm_move("H8")
+        for device in (a, peer):
+            device.board(1, last_move="H8")
+        peer.resign()
+        a.wait_text("你赢了")
+        peer.wait_text("对手赢了")
+        a.screenshot(screenshot)
+        for device in (a, peer):
+            device.click_scrolled("回游戏列表")
+
+    open_add_friend(a)
+    a.click("显示二维码")
+    camera_dir = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="mbg-camera-")))
+    image = camera_dir / "pair.png"
+    a.pair_camera_image(image)
+    b = Device(sdk, "b", a.out)
+    b.launch(stack, staged_apk, camera_image=image)
+    configure_relay(b, address)
+    open_add_friend(b)
+    scan_error = None
+    try:
+        b.scan_pair_qr()
+    except DriverError as error:
+        # Still exercise the three-device roster and matches if the virtual camera can't read.
+        scan_error = error
+        print(f"扫码未通过：{error}；改用文本码继续验证三设备联机。", flush=True)
+        if b.find("扫描好友二维码") is not None:
+            b.click("取消")
+        elif b.find("无法扫码") is not None:
+            b.click("知道了")
+        if a.find("刷新二维码") is None:
+            a.click("显示二维码")
+        b.enter_code(a.share_code("分享配对码"))
+        b.click("请求配对")
+    friend_b = confirm_pair(a, b, "friends-scan-confirm.png" if scan_error is None else "friends-first-confirm.png")
+    roster({friend_b})
+    if scan_error is None:
+        print("通过：B 用模拟器相机扫描 A 实际显示的二维码，双方确认完成配对。", flush=True)
+    else:
+        print("通过：A 与 B 用文本配对码完成配对。", flush=True)
+
+    c = Device(sdk, "c", a.out)
+    c.launch(stack, staged_apk)
+    configure_relay(c, address)
+    friend_c = pair(a, c, "friends-second-confirm.png")
+    roster({friend_b, friend_c})
+    a.screenshot("friends-two.png")
+    a.adb("shell", "am", "force-stop", APP)
+    a.start()
+    a.wait_text("进入棋桌")
+    a.click("好友")
+    roster({friend_b, friend_c})
+    print("通过：A 用文本配对码添加 C，重启后两位好友均保留且在线。", flush=True)
+
+    invite(b, friend_b, screenshot="friends-b-result.png")
+    invite(c, friend_c, screenshot="friends-c-result.png")
+    print("通过：A 从游戏详情分别选中 B、C，各完成一盘五子棋，双方棋盘与胜负一致。", flush=True)
+
+    a.click("好友")
+    a.click(friend_b)
+    a.click_scrolled("解除配对")
+    a.wait_text("解除配对？")
+    a.click("解除配对")
+    roster({friend_c})
+    a.screenshot("friends-after-remove.png")
+    b.click_scrolled("进入棋桌")
+    b.click_scrolled("邀请好友")
+    b.wait_text("邀请未送达")
+    invite(c, friend_c, choose=False, screenshot="friends-c-after-remove.png")
+    print("通过：A 解除 B 后拒收 B 的邀请，C 仍能正常受邀、同步落子和结算。", flush=True)
+    if scan_error is not None:
+        raise DriverError("三设备联机已通过，但摄像头扫码未通过。")
 
 
 def resume_guest(a, b, game, screenshot):
@@ -622,7 +813,7 @@ def resume_guest(a, b, game, screenshot):
 
 
 def play(a, b):
-    pair(a, b)
+    a.click(pair(a, b))
     a.click("邀请玩五子棋")
     b.wait_text("收到五子棋邀请")
     b.screenshot("play-invite.png")
@@ -659,7 +850,7 @@ def play(a, b):
 
 
 def games(a, b):
-    pair(a, b)
+    a.click(pair(a, b))
     a.click("邀请玩黑白棋")
     b.wait_text("收到黑白棋邀请")
     b.click("接受邀请")
@@ -820,7 +1011,8 @@ def quoridor_solo(a):
         a.wait_text(f"人机 · {difficulty}")
         a.wait_text("轮到你行动")
         a.wait_text("第 0 手")
-        a.click_scrolled("放墙")
+        if a.click_scrolled("放墙"):
+            a.scroll_to_top()
         quoridor_tap(a, 0, 0, wall=True)
         a.wait_text("第 0 手")
         quoridor_confirm(a, wall=True)
@@ -880,25 +1072,27 @@ def quoridor_targets(nodes):
 
 
 def quoridor_online(a, b):
-    pair(a, b)
+    friend = pair(a, b)
     for device in (a, b):
         device.click("游戏")
     a.click_scrolled("步步为营")
     a.wait_text("步步为营棋桌")
-    a.click_scrolled("邀请好友")
+    invite_from_game(a, friend)
     b.wait_text("收到步步为营邀请")
     b.click("接受邀请")
     for device in (a, b):
         device.wait_text("第 0 手")
         quoridor_board(device)
     a.wait_text("轮到你行动")
-    a.click_scrolled("放墙")
+    if a.click_scrolled("放墙"):
+        a.scroll_to_top()
     quoridor_tap(a, 0, 0, wall=True)
     quoridor_confirm(a, wall=True)
     b.wait_text("第 1 手")
     b.wait_text("轮到你行动")
     b.click_scrolled("放墙")
-    b.click("竖墙")
+    b.click_scrolled("竖墙")
+    b.scroll_to_top()
     quoridor_tap(b, 0, 0, guest=True, wall=True)
     poll("交叉墙被拒绝", lambda: any("交叉" in text(n) for n in b.nodes()))
     b.wait_text("第 1 手")
@@ -935,6 +1129,8 @@ def quoridor_online(a, b):
     a.click_scrolled("步步为营")
     a.click_scrolled("创建邀请码房间")
     room = a.share_code("分享邀请码")
+    if not room.startswith("QJ-G2.quoridor."):
+        raise DriverError("步步为营房间没有生成带游戏类型的邀请码。")
     b.click_scrolled("输入游戏邀请码")
     b.enter_code(room)
     b.click("加入对局")
@@ -949,8 +1145,8 @@ def quoridor_online(a, b):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("smoke", "relay", "play", "games", "solo", "games-new", "solo-new",
-                                         "solo-quoridor", "quoridor"),
-                        help="界面冒烟 / 旧中继回归 / 棋类联调或离线验收")
+                                         "friends", "solo-quoridor", "quoridor"),
+                        help="界面冒烟 / 旧中继回归 / 棋类联调或离线验收 / 三设备配对联调")
     parser.add_argument("--port-start", type=int, default=5554, help="并行验收时从不同的偶数 ADB 控制台端口开始挑选")
     args = parser.parse_args()
     if args.port_start not in range(5554, 5681, 2):
@@ -975,6 +1171,9 @@ def main():
                 smoke(a)
             elif offline:
                 {"solo": solo, "solo-new": solo_new, "solo-quoridor": quoridor_solo}[args.mode](a)
+            elif args.mode == "friends":
+                configure_relay(a, address)
+                friends_three(a, sdk, stack, apk, address)
             else:
                 b = Device(sdk, "b", out)
                 b.launch(stack, apk)

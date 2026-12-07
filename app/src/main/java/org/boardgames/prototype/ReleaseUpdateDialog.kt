@@ -5,7 +5,6 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -47,7 +46,7 @@ internal fun ReleaseUpdateDialog(updater: ReleaseUpdater, foreground: Boolean, a
 
     AlertDialog(
         onDismissRequest = dismiss,
-        shape = RoundedCornerShape(30.dp),
+        shape = QStepShape,
         containerColor = Q.surface,
         title = { Text("棋间更新", color = Q.ink) },
         text = {

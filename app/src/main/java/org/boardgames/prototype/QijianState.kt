@@ -1,6 +1,6 @@
 package org.boardgames.prototype
 
-internal enum class QijianPage { GAMES, DETAIL, AI_SETUP, FRIENDS, PAIR, PAIR_CONFIRM, FRIEND_DETAIL, INVITES, INVITE, JOIN, MATCH, RELAY }
+internal enum class QijianPage { GAMES, DETAIL, AI_SETUP, FRIENDS, PAIR, PAIR_CONFIRM, FRIEND_DETAIL, CHOOSE_FRIEND, INVITES, INVITE, JOIN, MATCH, RELAY }
 internal enum class QijianInviteType { DIRECT, ROOM }
 internal enum class QijianInviteStatus { SENDING, WAITING, INCOMING, OPENING, STARTED, CANCELLED, DECLINED, EXPIRED, FAILED, BUSY }
 internal enum class QijianResult { WIN, LOSS, DRAW }
@@ -14,8 +14,8 @@ internal data class QijianState(
     val page: QijianPage = QijianPage.GAMES,
     val ready: Boolean = false,
     val deviceId: String? = null,
-    val friendId: String? = null,
-    val online: Boolean = false,
+    val friends: List<QijianFriend> = emptyList(),
+    val selectedFriendId: String? = null,
     val pairCode: String? = null,
     val pairPeer: String? = null,
     val pairConfirmed: Boolean = false,
@@ -87,9 +87,10 @@ internal sealed interface QijianAction {
     data object ConfirmPair : QijianAction
     data object CancelPair : QijianAction
     data object GeneratePairCode : QijianAction
-    data object Unpair : QijianAction
+    data class OpenFriend(val peer: String) : QijianAction
+    data class Unpair(val peer: String) : QijianAction
     data class OpenGame(val game: BoardGame) : QijianAction
-    data class Invite(val game: BoardGame) : QijianAction
+    data class Invite(val game: BoardGame, val peer: String) : QijianAction
     data class CreateRoom(val game: BoardGame) : QijianAction
     data object Accept : QijianAction
     data object Decline : QijianAction

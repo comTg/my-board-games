@@ -26,14 +26,12 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private var message: String? = null
     private var self: String? = null
     private var relayAddress = prefs.getString("relayAddress", null)?.let(::parseRelayAddress)
-    private var friend = loadFriend()
-    private var online = false
+    private val friends = QijianFriends(emptySet())
+    private var selectedFriendId: String? = null
     private var ready = false
     private var foreground = false
     private var worker: Job? = null
     private var handle = 0L
-    private var lastProbe = 0L
-    private var probing = false
     private var retryTransportAt = 0L
     private val calls = mutableMapOf<String, (JSONObject?) -> Unit>()
 
@@ -59,7 +57,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private var pairCode: QijianCode? = null
     private var pairCodeUntil = 0L
     private var pairing: Pairing? = null
-    private var pairReceipt: Pairing? = null
+    private val pairReceipts = mutableMapOf<String, Pairing>()
     private var pairCalling = false
     private var lastPairPoll = 0L
 
@@ -174,6 +172,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     }
 
     init {
+        restoreFriends()
         publish()
         viewModelScope.launch {
             while (isActive) {
@@ -214,8 +213,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         } else if (keepMatchTransport && liveOnline()) {
             // Keep the same iroh endpoint while an in-memory game is suspended. It can
             // follow network changes; rebinding on every brief background hop breaks that continuity.
-            online = false
-            probing = false
+            friends.resetPresence()
             pairCalling = false
             calls.clear()
             pauseGame()
@@ -258,8 +256,12 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             QijianAction.GeneratePairCode -> generatePair()
             QijianAction.ConfirmPair -> confirmPair()
             QijianAction.CancelPair -> cancelPair()
-            QijianAction.Unpair -> unpair()
-            is QijianAction.Invite -> inviteFriend(action.game)
+            is QijianAction.OpenFriend -> if (action.peer in friends) {
+                selectedFriendId = action.peer
+                page = QijianPage.FRIEND_DETAIL
+            }
+            is QijianAction.Unpair -> unpair(action.peer)
+            is QijianAction.Invite -> inviteFriend(action.game, action.peer)
             is QijianAction.CreateRoom -> createRoom(action.game)
             QijianAction.Accept -> acceptOffer()
             QijianAction.Decline -> declineOffer()
@@ -279,11 +281,11 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 when {
                     football != null -> if (football.session.over) startAi(BoardGame.FOOTBALL, football.difficulty)
                     live != null -> if (live.session.over) {
-                        if (live.peer == friend && online) inviteFriend(BoardGame.FOOTBALL) else createRoom(BoardGame.FOOTBALL)
+                        if (friends.reachable(live.peer)) inviteFriend(BoardGame.FOOTBALL, live.peer) else createRoom(BoardGame.FOOTBALL)
                     }
                     local != null -> if (local.position.winner != null) startAi(local.position.game, local.difficulty)
                     else -> game?.takeIf { it.position.winner != null }?.let {
-                        if (it.peer == friend && online) inviteFriend(it.position.game) else createRoom(it.position.game)
+                        if (friends.reachable(it.peer)) inviteFriend(it.position.game, it.peer) else createRoom(it.position.game)
                     }
                 }
             }
@@ -309,13 +311,21 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         sendFootball(current)
     }
 
-    private fun loadFriend(): String? {
-        if (prefs.contains("friend")) return prefs.getString("friend", null)?.takeIf(QijianCode.PEER::matches)
-        val relay = relayAddress ?: return null
-        // Migrate an authenticated diagnostic pairing on the same locally configured relay only.
+    private fun restoreFriends() {
+        val saved = prefs.getStringSet("friends", null)
+        val previous = prefs.getString("friend", null)
+        // Import an authenticated diagnostic pairing only on the same locally configured relay.
         val legacy = app.getSharedPreferences("paired-device-v1", 0)
-        if (legacy.getString("relay", null)?.let(::parseRelayAddress) != relay) return null
-        return legacy.getString("id", null)?.takeIf(QijianCode.PEER::matches)
+        val diagnostic = legacy.getString("id", null).takeIf {
+            relayAddress != null && legacy.getString("relay", null)?.let(::parseRelayAddress) == relayAddress
+        }
+        val ids = friendIds(saved, previous, diagnostic)
+        ids.forEach(friends::add)
+        if (saved == null && (previous != null || ids.isNotEmpty())) saveFriends()
+    }
+
+    private fun saveFriends() {
+        prefs.edit().putStringSet("friends", friends.ids).apply()
     }
 
     private fun canChangeRelay() = !liveOnline() && offer?.status !in PENDING && pairing == null && !pairCalling
@@ -329,12 +339,9 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         if (next != relayAddress) {
             relayAddress = next
             prefs.edit().putString("relayAddress", next).apply()
-            loadFriend()?.let { migrated ->
-                friend = migrated
-                prefs.edit().putString("friend", migrated).apply()
-            }
+            if (!prefs.contains("friends")) restoreFriends()
             pairCode = null
-            pairReceipt = null
+            pairReceipts.clear()
             worker?.cancel()
             transportDown()
         }
@@ -379,8 +386,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private fun transportDown() {
         handle = 0
         ready = false
-        online = false
-        probing = false
+        friends.resetPresence()
         calls.clear()
         pairCalling = false
         opening = false
@@ -407,7 +413,6 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             "ready" -> {
                 self = event.getString("peer")
                 ready = true
-                lastProbe = 0
                 lastPairPoll = 0
                 lastOpening = 0
                 game?.lastCheck = 0
@@ -440,17 +445,15 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         connect()
         if (pairCode != null && time >= pairCodeUntil) pairCode = null
         pairing?.takeIf { time >= it.until }?.let { pairing = null; message = "配对请求已过期。" }
-        pairReceipt?.takeIf { time >= it.until }?.let { pairReceipt = null }
+        pairReceipts.values.removeAll { time >= it.until }
         offer?.let {
             if (it.status in PENDING && time >= if (it.status == QijianInviteStatus.OPENING) openUntil else it.until) {
                 it.status = QijianInviteStatus.EXPIRED
             }
         }
         if (ready) {
-            val pairedId = friend
-            if (pairedId != null && !probing && time - lastProbe >= 4_000) {
-                lastProbe = time; probing = true
-                request(pairedId, packet("presence")) { online = friend == pairedId && it?.optString("status") == "ok"; probing = false }
+            friends.nextProbes(time, maxInFlight = 4).forEach { probe ->
+                request(probe.peer, packet("presence")) { friends.finish(probe, it?.optString("status") == "ok") }
             }
             val pair = pairing
             if (pair != null && !pair.host && pair.confirmed && !pairCalling && time - lastPairPoll >= 2_000) pollPair(pair)
@@ -472,8 +475,8 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private fun generatePair() {
         if (!requireReady()) return
-        if (friend != null) { message = "已保存一位好友，请先解除原配对。"; return }
-        if (pairing != null || pairCalling) { page = QijianPage.PAIR_CONFIRM; return }
+        if (pairing != null) { page = QijianPage.PAIR_CONFIRM; return }
+        if (pairCalling) return
         pairCode = QijianCode(self ?: return, token())
         pairCodeUntil = now() + CODE_TTL
         page = QijianPage.PAIR
@@ -485,21 +488,26 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             return
         }
         if (!requireReady()) return
-        if (code.peer == self) { message = "请输入好友的配对码，不能与本机配对。"; return }
-        if (friend != null && friend != code.peer) { message = "首版仅保存一位好友，请先解除原配对。"; return }
+        if (code.peer == self) { message = "请使用好友的配对码，不能与本机配对。"; return }
         if (pairing != null || pairCalling) { message = "已有配对请求正在处理。"; return }
         pairCalling = true
         request(code.peer, packet("pair_join", code.token)) { reply ->
             pairCalling = false
-            if (reply?.optString("status") == "ok") {
-                pairing = Pairing(code, code.peer, false, now() + CODE_TTL)
-                page = QijianPage.PAIR_CONFIRM
-            } else message = if (reply == null) "无法连接好友设备。" else "配对码已失效，或好友正在忙。"
+            when (reply?.optString("status")) {
+                "ok" -> {
+                    pairCode = null
+                    pairing = Pairing(code, code.peer, false, now() + CODE_TTL)
+                    if (page == QijianPage.PAIR || page == QijianPage.FRIENDS) page = QijianPage.PAIR_CONFIRM
+                }
+                "invalid" -> message = "配对码已失效，请让好友重新显示二维码或分享配对码。"
+                "busy" -> message = "好友正在处理另一条配对请求，请稍后再试。"
+                else -> message = "连不上好友设备。请让好友打开棋间，并确认双方使用同一个中继。"
+            }
         }
     }
 
     private fun confirmPair() {
-        val current = pairing ?: return
+        val current = pairing?.takeIf { now() < it.until } ?: return
         current.confirmed = true
         if (current.host) finishPairIfApproved(current) else if (ready && !pairCalling) pollPair(current)
     }
@@ -519,14 +527,12 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private fun finishPairIfApproved(pair: Pairing) {
         if (!pair.confirmed || !pair.remote) return
-        friend = pair.peer
-        prefs.edit().putString("friend", pair.peer).apply()
+        if (friends.add(pair.peer)) saveFriends()
         pairing = null
         pairCode = null
-        if (pair.host) pairReceipt = pair
-        lastProbe = 0
-        page = QijianPage.FRIENDS
-        message = "配对成功。"
+        if (pair.host) pairReceipts[pair.code.token] = pair
+        if (page == QijianPage.PAIR || page == QijianPage.PAIR_CONFIRM) page = QijianPage.FRIENDS
+        message = "配对成功：${friendLabel(pair.peer)}。"
     }
 
     private fun cancelPair() {
@@ -537,14 +543,17 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         page = QijianPage.FRIENDS
     }
 
-    private fun unpair() {
-        if (offer?.type == QijianInviteType.DIRECT && offer?.status in PENDING) cancelOffer()
-        friend = null
-        pairReceipt = null
-        online = false
-        prefs.edit().putString("friend", "").apply()
+    private fun unpair(peer: String) {
+        if (!friends.remove(peer)) return
+        offer?.takeIf { it.type == QijianInviteType.DIRECT && it.peer == peer }?.let {
+            if (it.outbound) cancelOffer() else declineOffer()
+        }
+        if (pairing?.peer == peer) cancelPair()
+        pairReceipts.values.removeAll { it.peer == peer }
+        if (selectedFriendId == peer) selectedFriendId = null
+        saveFriends()
         page = QijianPage.FRIENDS
-        message = "已在本机解除配对。"
+        message = "已在本机解除与 ${friendLabel(peer)} 的配对。"
     }
 
     private fun liveOnline() = game?.let { it.position.winner == null } == true ||
@@ -569,8 +578,8 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         return true
     }
 
-    private fun inviteFriend(game: BoardGame) {
-        val peer = friend ?: run { page = QijianPage.PAIR; return }
+    private fun inviteFriend(game: BoardGame, peer: String) {
+        if (peer !in friends) { message = "这台设备尚未配对。"; return }
         if (!checkFree()) return
         val current = Offer(token(), QijianInviteType.DIRECT, true, now() + INVITE_TTL, game, QijianInviteStatus.SENDING, peer)
         offer = current
@@ -806,21 +815,21 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private fun incoming(peer: String, body: JSONObject): JSONObject {
         val kind = body.optString("kind")
         val id = body.optString("id")
-        if (kind == "presence") return answer(if (friend == peer) "ok" else "invalid")
+        if (kind == "presence") return answer(if (peer in friends) "ok" else "invalid")
         if (!QijianCode.TOKEN.matches(id)) return answer("invalid")
         when (kind) {
             "pair_join" -> {
                 val code = pairCode?.takeIf { it.token == id && now() < pairCodeUntil } ?: return answer("invalid")
-                if (friend != null && friend != peer) return answer("busy")
                 val current = pairing
                 if (current != null) return answer(if (current.host && current.peer == peer && current.code.token == id) "ok" else "busy")
+                if (pairCalling) return answer("busy")
                 pairing = Pairing(code, peer, true, pairCodeUntil)
-                if (!onAiPage()) page = QijianPage.PAIR_CONFIRM
+                if (page == QijianPage.PAIR || page == QijianPage.FRIENDS) page = QijianPage.PAIR_CONFIRM
                 return answer("ok")
             }
             "pair_vote" -> {
-                val receipt = pairReceipt
-                if (receipt?.peer == peer && receipt.code.token == id && friend == peer) return answer("ok")
+                val receipt = pairReceipts[id]
+                if (receipt?.peer == peer && now() < receipt.until && peer in friends) return answer("ok")
                 val current = pairing?.takeIf { it.host && it.peer == peer && it.code.token == id && now() < it.until } ?: return answer("invalid")
                 current.remote = true
                 finishPairIfApproved(current)
@@ -831,7 +840,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 return answer("ok")
             }
             "invite", "game_invite" -> {
-                if (friend != peer) return answer("invalid")
+                if (peer !in friends) return answer("invalid")
                 val boardGame = readGame(body) ?: return answer("invalid")
                 if ((kind == "invite") != (boardGame == BoardGame.GOMOKU)) return answer("invalid")
                 if (hasLiveMatch()) return answer("busy")
@@ -859,7 +868,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 if (hasLiveMatch()) return answer("busy")
                 val current = offer?.takeIf { it.outbound && it.id == id && it.type == type && it.game == boardGame && now() < it.until &&
                     (it.status == QijianInviteStatus.WAITING || it.status == QijianInviteStatus.SENDING) } ?: return answer("invalid")
-                if (type == QijianInviteType.DIRECT && (current.peer != peer || friend != peer)) return answer("invalid")
+                if (type == QijianInviteType.DIRECT && (current.peer != peer || peer !in friends)) return answer("invalid")
                 current.peer = peer
                 current.status = QijianInviteStatus.STARTED
                 val match = Game(id, peer, true, type, BoardPosition.initial(boardGame))
@@ -930,7 +939,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             it.outbound && it.id == id && it.type == type && it.game == BoardGame.FOOTBALL && now() < it.until &&
                 (it.status == QijianInviteStatus.WAITING || it.status == QijianInviteStatus.SENDING)
         } ?: return answer("invalid")
-        if (type == QijianInviteType.DIRECT && (current.peer != peer || friend != peer)) return answer("invalid")
+        if (type == QijianInviteType.DIRECT && (current.peer != peer || peer !in friends)) return answer("invalid")
         current.peer = peer
         current.status = QijianInviteStatus.STARTED
         val match = FootballGame(id, peer, true, type, FootballSession(id, 1, footballFirst))
@@ -942,7 +951,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private fun publish() {
         val player = self
-        mutableState.value = QijianState(page, ready, player, friend, online,
+        mutableState.value = QijianState(page, ready, player, friends.list, selectedFriendId,
             pairCode?.toString(), pairing?.peer, pairing?.confirmed == true,
             offer?.let {
                 val code = if (player != null && it.type == QijianInviteType.ROOM && it.outbound && it.status == QijianInviteStatus.WAITING) {

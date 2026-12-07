@@ -11,7 +11,7 @@ description: 构建、启动、操作和截图 Android 棋类原型。Use to bui
 python -I .claude/skills/run-my-board-games/driver.py smoke
 ```
 
-检查棋间首页、游戏详情、好友与邀请空状态；「中继设置」默认未配置并拒绝非 HTTPS 地址，未配置时不能开始联机诊断。此模式不连接中继。读取「结果目录」里的 `games.png` 和 `smoke.png`，不只看退出码。
+检查棋间首页、游戏详情、好友与邀请空状态，以及「添加好友」里的扫一扫、显示二维码和配对码输入入口；「中继设置」默认未配置并拒绝非 HTTPS 地址，未配置时不能开始联机诊断。此模式不连接中继。读取「结果目录」里的 `games.png`、`add-friend.png` 和 `smoke.png`，不只看退出码。
 
 ## 离线人机对战验收
 
@@ -31,7 +31,15 @@ python -I .claude/skills/run-my-board-games/driver.py solo
 python -I .claude/skills/run-my-board-games/driver.py play
 ```
 
-用`QIJIAN_TEST_RELAY` 配置的中继配对两台干净模拟器，接受正式邀请，操作棋盘，验证接收设备返回前台后继续及获胜结果一致；再用一次性游戏邀请码单独开局。读取 `pair-confirm.png`、`play-invite.png`、`reconnecting.png` 和 `match-result.png`。不代表已验证两部真机或实际的 Wi-Fi／移动数据切换。
+用 `QIJIAN_TEST_RELAY` 配置的中继配对两台干净模拟器：打开二维码页后，通过分享并粘贴配对码建立连接。接受正式邀请，操作棋盘，验证接收设备返回前台后继续及获胜结果一致；再用一次性游戏邀请码单独开局。读取 `pair-confirm.png`、`play-invite.png`、`reconnecting.png` 和 `match-result.png`。这不验证真实摄像头扫码或实际的 Wi-Fi／移动数据切换。
+
+## 三台设备配对验收
+
+```bash
+python -I .claude/skills/run-my-board-games/driver.py friends
+```
+
+用 `QIJIAN_TEST_RELAY` 启动三台临时模拟器。B 的模拟摄像头读取 A 实际显示的二维码，C 则通过文本配对码加入。确认 A 重启后两位好友仍在，从五子棋详情分别邀请 B 和 C 并同步落子和结算；解除 B 后，拒绝 B 再次发出的邀请，C 仍能受邀开局。读取 `friends-scan-confirm.png`、`friends-two.png`、`friends-after-remove.png` 和 `friends-c-after-remove.png`。需要支持 `-camera-back imagefile:` 的 Android Emulator；不访问主机摄像头，也不代替真机拍摄验收。如果模拟摄像头未识别二维码，会改用文本码继续验证三设备联机，但最终仍报告扫码失败。
 
 ## 黑白棋和井字棋双模拟器验收
 
@@ -59,8 +67,8 @@ python -I .claude/skills/run-my-board-games/driver.py quoridor
 ```
 
 - `solo-quoridor`：断网从详情开三档，逐档确认放墙、走棋和 AI 应手；简单档走到一方抵达对面底线，另两档检查认输。
-- `quoridor`：两台模拟器使用 `QIJIAN_TEST_RELAY` 指定的中继。从详情发好友邀请，检查客机旋转视角、横竖墙、非法交叉不换手、前后台重连和两端自然结算，再检查游戏邀请码开局。查看 `quoridor-invalid-wall.png` 与两端的结算截图。
-- 并行跑多组模拟器时，可分别传入 `--port-start 5570`、`--port-start 5580` 等不同起点，避免冷启动时争用端口。
+- `quoridor`：两台模拟器使用 `QIJIAN_TEST_RELAY` 指定的 HTTPS 中继。经二维码页分享文本配对码后，从详情发好友邀请；如出现「选择好友」，按配对时记录的设备尾号选择。检查客机旋转视角、横竖墙、非法交叉不换手、前后台重连和第 16 手自然结算，再检查一次性游戏邀请码开局。查看 `quoridor-invalid-wall.png` 和 `quoridor-online-a-result.png`、`quoridor-online-b-result.png`。摄像头扫码与多好友另跑 `friends`。
+- 两种模式都要求 APK 含有步步为营；和 `smoke`、`friends` 一起运行可回归像素主题及现有配对流程。并行跑多组模拟器时，可分别传入 `--port-start 5570`、`--port-start 5580` 等不同偶数起点（5554–5680）。这个选项只分开模拟器端口，不隔离同一工作树的 Gradle 构建产物。
 
 ## 环境准备（已在 Windows 验证）
 
