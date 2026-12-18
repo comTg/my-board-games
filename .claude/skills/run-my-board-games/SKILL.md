@@ -90,6 +90,14 @@ python -I .claude/skills/run-my-board-games/driver.py relay
 
 此模式会连接 `QIJIAN_TEST_RELAY` 配置的中继。双端关闭 UDP 直连，检查经中继回显；然后配对，让接收端切后台并重启，核对离线、恢复在线和邀请送达。驱动从 Android 系统分享页本地预览取一次性邀请码，不选分享目标，也不打印邀请码。读结果目录里的 `friend-offline.png`、`invite-delivered.png` 和 `invite-received.png`。两个 AVD 首次冷启动需几分钟。
 
+## 中继前台恢复回归
+
+```bash
+python -I .claude/skills/run-my-board-games/driver.py relay-resume
+```
+
+用 `QIJIAN_TEST_RELAY` 指定的 HTTPS 中继启动一台临时模拟器。先确认首次保存地址后显示「已连接中继」，再进入「联机诊断」并返回，确认仍为「已连接中继」；最后按 Home，等待系统确认 Activity 已停止后重新启动，确认进程未变且再次显示「已连接中继」。此模式不建房，不显示邀请码。读取结果目录里的 `relay-resume-first.png`、`relay-resume-diagnostics.png` 和 `relay-resume-home.png`。
+
 ## Rust 测试
 
 ```bash

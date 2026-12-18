@@ -530,12 +530,19 @@ private fun RelayPage(state: QijianState, dispatch: (QijianAction) -> Unit) {
         QMeta(when {
             state.relayAddress == null -> "未配置 · 不影响离线人机"
             state.ready -> "已连接中继"
+            state.relayError != null -> "连接失败：${state.relayError}"
             else -> "正在连接中继…"
-        })
+        }, color = if (!state.ready && state.relayError != null) Q.ochre else Color.Unspecified)
         if (!state.canChangeRelay) QMeta("请先结束联机对局、邀请或配对。")
         QButton("保存中继地址", Modifier.fillMaxWidth(), enabled = state.canChangeRelay && input.isNotBlank()) {
             focus.clearFocus()
             dispatch(QijianAction.SetRelay(input))
+        }
+        if (state.relayAddress != null && !state.ready) {
+            QButton("立即重连", Modifier.fillMaxWidth(), QTone.SECONDARY, enabled = state.canChangeRelay) {
+                focus.clearFocus()
+                dispatch(QijianAction.RetryRelay)
+            }
         }
         if (state.relayAddress != null) {
             QButton("清除中继地址", Modifier.fillMaxWidth(), QTone.GHOST, enabled = state.canChangeRelay) {

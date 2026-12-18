@@ -51,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private val player get() = (application as QijianApplication).player
     private var diagnostics by mutableStateOf(false)
     private var started by mutableStateOf(false)
+    private var startGeneration by mutableStateOf(0)
     private var resumed by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -64,7 +65,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val state by player.state.collectAsState()
             // Both modes share the same device identity. Stop one endpoint before opening the other.
-            LaunchedEffect(started, diagnostics) {
+            LaunchedEffect(started, startGeneration, diagnostics) {
                 if (started && diagnostics) {
                     player.setForeground(false)
                     player.awaitStopped()
@@ -108,6 +109,7 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         started = true
+        startGeneration++
     }
 
     override fun onResume() {

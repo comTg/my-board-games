@@ -487,13 +487,55 @@ def smoke(a):
     print("通过：Android 游戏首页、详情、好友和邀请空状态；默认无中继，非 HTTPS 地址被拒绝。")
 
 
-def configure_relay(device, address):
+def configure_relay(device, address, *, screenshot=None):
     device.click_scrolled("中继设置")
     device.wait_text("未配置 · 不影响离线人机")
     device.enter_text(address)
     device.click("保存中继地址")
     device.wait_text("已连接中继", 45)
+    if screenshot is not None:
+        device.screenshot(screenshot)
     device.click("返回")
+
+
+def activity_state(device):
+    markers = (ACTIVITY, APP + ".MainActivity")
+    dump = device.adb("shell", "dumpsys", "activity", "activities").decode("utf-8", errors="replace")
+    lines = dump.splitlines()
+    if any("ResumedActivity" in line and any(marker in line for marker in markers) for line in lines):
+        return "resumed"
+    for index, line in enumerate(lines):
+        if "ActivityRecord{" in line and any(marker in line for marker in markers):
+            for follow in lines[index + 1:index + 200]:
+                if follow.lstrip().startswith("* "):
+                    break
+                if any(word in follow for word in ("state=STOPPED", "STATE_STOPPED", "mStopped=true")):
+                    return "stopped"
+    return "unknown"
+
+
+def relay_resume(a, address):
+    configure_relay(a, address, screenshot="relay-resume-first.png")
+    print("通过：首次配置中继后显示「已连接中继」。", flush=True)
+    a.click_scrolled("联机诊断")
+    a.wait_text("好友联机测试")
+    a.adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    a.click_scrolled("中继设置")
+    a.wait_text("已连接中继", 45)
+    a.screenshot("relay-resume-diagnostics.png")
+    print("通过：进入联机诊断再返回后恢复「已连接中继」。", flush=True)
+    pid = a.adb("shell", "pidof", APP).strip()
+    if not pid:
+        raise DriverError("找不到测试应用进程")
+    a.adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    poll("按 Home 后 MainActivity 已停止", lambda: activity_state(a) == "stopped", 20)
+    a.start()
+    poll("重新启动后 MainActivity 已回到前台", lambda: activity_state(a) == "resumed", 20)
+    if a.adb("shell", "pidof", APP).strip() != pid:
+        raise DriverError("系统结束了后台测试进程，无法验证前台恢复。")
+    a.wait_text("已连接中继", 45)
+    a.screenshot("relay-resume-home.png")
+    print("通过：首次连接、联机诊断往返、按 Home 停止后重启均恢复「已连接中继」。", flush=True)
 
 
 def solo(a):
@@ -1144,9 +1186,9 @@ def quoridor_online(a, b):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("smoke", "relay", "play", "games", "solo", "games-new", "solo-new",
+    parser.add_argument("mode", choices=("smoke", "relay", "relay-resume", "play", "games", "solo", "games-new", "solo-new",
                                          "friends", "solo-quoridor", "quoridor"),
-                        help="界面冒烟 / 旧中继回归 / 棋类联调或离线验收 / 三设备配对联调")
+                        help="界面冒烟 / 旧中继回归 / 前台重连回归 / 棋类联调或离线验收 / 三设备配对联调")
     parser.add_argument("--port-start", type=int, default=5554, help="并行验收时从不同的偶数 ADB 控制台端口开始挑选")
     args = parser.parse_args()
     if args.port_start not in range(5554, 5681, 2):
@@ -1174,6 +1216,8 @@ def main():
             elif args.mode == "friends":
                 configure_relay(a, address)
                 friends_three(a, sdk, stack, apk, address)
+            elif args.mode == "relay-resume":
+                relay_resume(a, address)
             else:
                 b = Device(sdk, "b", out)
                 b.launch(stack, apk)

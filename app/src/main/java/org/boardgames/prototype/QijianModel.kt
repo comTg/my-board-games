@@ -33,6 +33,8 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private var worker: Job? = null
     private var handle = 0L
     private var retryTransportAt = 0L
+    private var reconnectRequested = false
+    private var relayError: String? = null
     private val calls = mutableMapOf<String, (JSONObject?) -> Unit>()
 
     private var selectedGame = BoardGame.GOMOKU
@@ -209,6 +211,8 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             retryTransportAt = 0
             game?.lastCheck = 0
             footballGame?.lastCheck = 0
+            val current = worker
+            if (current != null && !current.isActive) reconnectRequested = true
             connect()
         } else if (keepMatchTransport && liveOnline()) {
             // Keep the same iroh endpoint while an in-memory game is suspended. It can
@@ -218,6 +222,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             calls.clear()
             pauseGame()
         } else {
+            reconnectRequested = false
             worker?.cancel()
             transportDown()
         }
@@ -231,6 +236,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         when (action) {
             is QijianAction.Navigate -> page = action.page
             is QijianAction.SetRelay -> setRelay(action.address)
+            QijianAction.RetryRelay -> retryRelay()
             is QijianAction.OpenGame -> { selectedGame = action.game; page = QijianPage.DETAIL }
             is QijianAction.OpenAiSetup -> if (checkIdle()) {
                 selectedGame = action.game
@@ -342,17 +348,44 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             if (!prefs.contains("friends")) restoreFriends()
             pairCode = null
             pairReceipts.clear()
-            worker?.cancel()
+            val current = worker
+            reconnectRequested = current != null && next != null
+            current?.cancel()
             transportDown()
         }
+        relayError = null
         retryTransportAt = 0
         connect()
         message = if (next == null) "已清除中继地址，仍可以离线下棋。" else "已保存中继地址。"
     }
 
+    private fun retryRelay() {
+        if (relayAddress == null || !foreground || ready) return
+        if (!canChangeRelay()) { message = "请先结束联机对局、邀请或配对。"; return }
+        relayError = null
+        retryTransportAt = 0
+        val current = worker
+        if (current == null) {
+            reconnectRequested = false
+            connect()
+        } else {
+            reconnectRequested = true
+            current.cancel()
+        }
+    }
+
+    private fun relayFailure(detail: String?): String =
+        if (detail?.contains("超时") == true) RELAY_TIMEOUT else RELAY_START_FAILED
+
+    private fun reportRelayFailure(failure: String) {
+        relayError = failure
+        if (!onAiPage() && page != QijianPage.RELAY) message = failure
+    }
+
     private fun connect() {
         val relay = relayAddress ?: return
         if (!foreground || worker != null || now() < retryTransportAt) return
+        reconnectRequested = false
         worker = viewModelScope.launch {
             var current = 0L
             try {
@@ -370,15 +403,28 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             } catch (error: CancellationException) {
                 throw error
             } catch (_: LinkageError) {
-                if (!onAiPage()) message = "无法加载联机库，请检查 APK 架构。"
-            } catch (_: Exception) {
-                if (!onAiPage()) message = "无法连接棋室，稍后会自动重试。"
+                reportRelayFailure(RELAY_LIBRARY_FAILED)
+            } catch (error: Exception) {
+                reportRelayFailure(relayFailure(error.message))
             } finally {
-                if (current != 0L) withContext(NonCancellable + Dispatchers.IO) { NativeTransport.closePlay(current) }
-                worker = null
-                transportDown()
-                retryTransportAt = if (relayAddress == relay) now() + 3_000 else 0
-                publish()
+                val cancelled = !isActive
+                withContext(NonCancellable) {
+                    try {
+                        if (current != 0L) withContext(Dispatchers.IO) { NativeTransport.closePlay(current) }
+                    } catch (_: LinkageError) {
+                        relayError = RELAY_LIBRARY_FAILED
+                    } catch (error: Exception) {
+                        relayError = relayFailure(error.message)
+                    } finally {
+                        val requested = reconnectRequested
+                        reconnectRequested = false
+                        worker = null
+                        transportDown()
+                        retryTransportAt = if (!requested && relayAddress == relay && !cancelled) now() + 3_000 else 0
+                        publish()
+                        if (requested && foreground && relayAddress != null && !ready) connect()
+                    }
+                }
             }
         }
     }
@@ -405,7 +451,13 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             when (event.optString("type")) {
                 "incoming" -> NativeTransport.playReply(handle, event.getLong("inbound"), answer("offline").toString())
                 "reply", "unreachable" -> calls.remove(event.optString("id"))
-                "ready" -> { self = event.getString("peer"); ready = true }
+                "ready" -> {
+                    self = event.getString("peer")
+                    ready = true
+                    if (message == relayError) message = null
+                    relayError = null
+                }
+                "error" -> relayError = relayFailure(event.optString("message"))
             }
             return
         }
@@ -413,6 +465,8 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             "ready" -> {
                 self = event.getString("peer")
                 ready = true
+                if (message == relayError) message = null
+                relayError = null
                 lastPairPoll = 0
                 lastOpening = 0
                 game?.lastCheck = 0
@@ -426,7 +480,10 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 val result = if (body == null) answer("invalid") else incoming(event.getString("peer"), body)
                 NativeTransport.playReply(handle, event.getLong("inbound"), result.toString())
             }
-            "error" -> if (!onAiPage()) message = "中继暂不可达，正在重试。"
+            "error" -> {
+                val failure = relayFailure(event.optString("message"))
+                reportRelayFailure(failure)
+            }
         }
         publish()
     }
@@ -978,7 +1035,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                     it.session.toMatch(connection, it.pending)
                 },
             message, pairCalling, selectedGame, selectedDifficulty,
-            relayAddress = relayAddress, canChangeRelay = canChangeRelay(),
+            relayAddress = relayAddress, canChangeRelay = canChangeRelay(), relayError = relayError,
         )
     }
 
@@ -1059,6 +1116,9 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         const val CODE_TTL = 5 * 60_000L
         const val INVITE_TTL = 30_000L
         const val OPEN_TTL = 60_000L
+        const val RELAY_TIMEOUT = "中继连接超时，正在自动重试。请检查网络和 HTTPS 地址。"
+        const val RELAY_START_FAILED = "无法启动中继连接，正在自动重试。请检查 HTTPS 地址。"
+        const val RELAY_LIBRARY_FAILED = "无法加载联机库，正在自动重试。请检查 APK 架构。"
         val PENDING = setOf(QijianInviteStatus.SENDING, QijianInviteStatus.WAITING, QijianInviteStatus.INCOMING, QijianInviteStatus.OPENING)
         fun now() = System.currentTimeMillis()
         fun token() = UUID.randomUUID().toString().replace("-", "")
