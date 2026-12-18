@@ -27,6 +27,7 @@ internal data class QijianState(
     val aiDifficulty: AiDifficulty = AiDifficulty.NORMAL,
     val relayAddress: String? = null,
     val canChangeRelay: Boolean = true,
+    val relayError: String? = null,
 )
 
 internal data class QijianInvitation(
@@ -78,6 +79,7 @@ internal data class FootballView(
 internal sealed interface QijianAction {
     data class Navigate(val page: QijianPage) : QijianAction
     data class SetRelay(val address: String?) : QijianAction
+    data object RetryRelay : QijianAction
     data class OpenAiSetup(val game: BoardGame) : QijianAction
     data class SetAiDifficulty(val difficulty: AiDifficulty) : QijianAction
     data object StartAi : QijianAction
