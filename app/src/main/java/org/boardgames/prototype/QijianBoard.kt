@@ -246,7 +246,7 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
 private fun Seat(stone: Int, match: QijianMatch, modifier: Modifier) {
     val self = match.myStone == stone
     val active = match.result == null && match.turn == stone
-    Row(modifier.heightIn(min = 46.dp).qPanel(stroke = if (active) Q.gold else Q.line, depth = 0.dp)
+    Row(modifier.talkSeat(self, 27.dp).heightIn(min = 46.dp).qPanel(stroke = if (active) Q.gold else Q.line, depth = 0.dp)
         .padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
         val piecePaint = remember { xiangqiPaint() }
@@ -291,8 +291,8 @@ private fun ResultCard(match: QijianMatch, title: String) {
             val peer = 3 - match.myStone
             val peerName = if (match.aiDifficulty != null) "AI" else "对手"
             Row(Modifier.fillMaxWidth().padding(top = 9.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ResultStat("你 · ${game.seatName(match.myStone)}", outcome(match.result, self = true), match.result == QijianResult.WIN, Modifier.weight(1f))
-                ResultStat("$peerName · ${game.seatName(peer)}", outcome(match.result, self = false), match.result == QijianResult.LOSS, Modifier.weight(1f))
+                ResultStat("你 · ${game.seatName(match.myStone)}", outcome(match.result, self = true), match.result == QijianResult.WIN, Modifier.weight(1f).talkSeat(true))
+                ResultStat("$peerName · ${game.seatName(peer)}", outcome(match.result, self = false), match.result == QijianResult.LOSS, Modifier.weight(1f).talkSeat(false))
             }
         }
     }

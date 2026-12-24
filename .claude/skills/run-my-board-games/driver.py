@@ -126,6 +126,7 @@ class Device:
         self.avd = "mbg-" + name + "-" + uuid.uuid4().hex[:8]
         self.serial = None
         self.process = None
+        self.strip = None
 
     def adb(self, *args, timeout=25):
         return self.sdk.command(self.sdk.adb, "-s", self.serial, *args, timeout=timeout)
@@ -391,14 +392,43 @@ class Device:
         self.adb("shell", "input", "keyevent", "KEYCODE_BACK")
         return code
 
-    def pair_camera_image(self, destination):
-        # Feed the camera the QR exactly as drawn on another device, without decoding it here.
-        x0, y0, x1, y1 = bounds(self.wait_text("好友配对二维码"))
+    def raw_screen(self):
         raw = self.adb("exec-out", "screencap")
         width, height, format_id = struct.unpack_from("<III", raw)
         header_size = len(raw) - width * height * 4
-        if format_id != 1 or header_size not in (12, 16) or not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
-            raise DriverError("配对二维码截图不是预期的 RGBA 格式或不完整")
+        if format_id != 1 or header_size not in (12, 16):
+            raise DriverError("截图不是预期的 RGBA 格式或不完整")
+        return width, height, header_size, raw
+
+    def color_share(self, color, name=None):
+        """Drawn reactions carry no text while they move, so look for their own colour on the raw screen."""
+        width, height, header_size, raw = self.raw_screen()
+        share = raw.count(bytes.fromhex(color) + b"\xff") / (width * height)
+        if name is not None:
+            self.save_raw(width, height, header_size, raw, name)
+        return share
+
+    def save_raw(self, width, height, header_size, raw, name):
+        stride = width * 4
+        rows = b"".join(b"\x00" + raw[at:at + stride] for at in range(header_size, len(raw), stride))
+        (self.out / name).write_bytes(png(width, height, rows))
+
+    def band_share(self, color):
+        """The same for a strip across the middle of the board, cut out on the device: a full frame takes too long to
+        fetch for something that is only there for two seconds."""
+        if self.strip is None:
+            width, height, header_size, _ = self.raw_screen()
+            self.strip = (header_size + width * 4 * round(height * 0.42) + 1, width * 4 * 48)
+        start, size = self.strip
+        band = self.adb("exec-out", f"screencap | tail -c +{start} | head -c {size}")
+        return band.count(bytes.fromhex(color) + b"\xff") * 4 / size
+
+    def pair_camera_image(self, destination):
+        # Feed the camera the QR exactly as drawn on another device, without decoding it here.
+        x0, y0, x1, y1 = bounds(self.wait_text("好友配对二维码"))
+        width, height, header_size, raw = self.raw_screen()
+        if not (0 <= x0 < x1 <= width and 0 <= y0 < y1 <= height):
+            raise DriverError("配对二维码不在截图范围内")
         # The Pixel 6 imagefile camera's portrait preview shifts a square source right.
         # Pad asymmetrically so the captured code lands inside the scanner's central frame.
         padding = (x1 - x0) // 2
@@ -409,11 +439,7 @@ class Device:
         rows = b"".join(b"\x00" + left_margin + raw[header_size + 4 * (y * width + x0):header_size + 4 * (y * width + x1)] + right_margin
                         for y in range(y0, y1))
 
-        def chunk(kind, data):
-            return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-
-        destination.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", image_width, image_height, 8, 6, 0, 0, 0))
-                                + chunk(b"IDAT", zlib.compress(blank + rows + blank)) + chunk(b"IEND", b""))
+        destination.write_bytes(png(image_width, image_height, blank + rows + blank))
 
     def scan_pair_qr(self):
         self.click("扫一扫")
@@ -441,6 +467,15 @@ class Device:
         if not png.startswith(b"\x89PNG\r\n\x1a\n"):
             raise DriverError("截图不是有效的 PNG")
         (self.out / name).write_bytes(png)
+
+
+def png(width, height, rows):
+    """An RGBA image from rows that already start with their filter byte."""
+    def chunk(kind, data):
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows, 1)) + chunk(b"IEND", b""))
 
 
 def text(node):
@@ -543,6 +578,8 @@ def solo(a):
         a.wait_text(f"人机 · {difficulty}")
         a.wait_text("轮到你落子")
         a.board(0, game)
+        if a.find("互动") is not None:
+            raise DriverError("人机对战没有好友，不应显示互动按钮")
 
     def resign():
         a.click("认输")
@@ -854,6 +891,60 @@ def resume_guest(a, b, game, screenshot):
         raise
 
 
+TOMATO = "e8413a"
+
+
+def throw_tomato(device):
+    device.click("互动")
+    # The tile stays disabled until the last throw has cooled down.
+    device.click("扔番茄")
+
+
+def talk(a, b, moves):
+    """B is to move. Words, a throw that covers the friend's screen, and the switch that turns those off."""
+    a.click("互动")
+    a.wait_text("扔番茄")
+    a.screenshot("talk-tray.png")
+    a.click("手下留情")
+    b.wait_text("对手说：手下留情", 10)
+    b.click("互动")
+    b.click("让我想想")
+    a.wait_text("对手说：让我想想", 10)
+
+    board = b.board(moves)
+    b.band_share(TOMATO)
+    throw_tomato(a)
+    deadline = time.monotonic() + 8
+    while b.band_share(TOMATO) < 0.3:
+        if time.monotonic() > deadline:
+            raise DriverError("番茄没有糊住好友的棋盘")
+    width, height, header_size, raw = b.raw_screen()
+    # Tapping the covered board wipes the glass; it must not choose a point underneath.
+    b.tap(board)
+    if b.band_share(TOMATO) > 0.01 and b.band_share(TOMATO) > 0.01:
+        raise DriverError("点一下没有擦掉番茄")
+    b.save_raw(width, height, header_size, raw, "talk-tomato.png")
+    if raw.count(bytes.fromhex(TOMATO) + b"\xff") < 0.2 * width * height:
+        raise DriverError("番茄没有盖住大半个棋盘")
+    b.wait_text("确认落子")
+    b.board(moves)
+
+    b.click("棋局操作")
+    b.click("好友的大动画")
+    b.click("返回")
+    throw_tomato(a)
+    shares = []
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        shares.append(b.band_share(TOMATO))
+    if max(shares) > 0.03:
+        raise DriverError(f"关闭大动画后番茄仍占棋盘 {max(shares):.0%}")
+    b.click("棋局操作")
+    b.click("好友的大动画")
+    b.click("返回")
+    print("通过：双向固定短句、番茄糊屏、点击擦掉且不误选棋盘、关闭好友大动画。", flush=True)
+
+
 def play(a, b):
     a.click(pair(a, b))
     a.click("邀请玩五子棋")
@@ -864,6 +955,7 @@ def play(a, b):
     b.wait_text("轮到对手落子")
     a.tap_cells(((4, 7), (4, 7)), 0)
     resume_guest(a, b, "gomoku", "reconnecting.png")
+    talk(a, b, 1)
     for j in range(1, 9):
         device, x, y = (a, 4 + j // 2, 7) if j % 2 == 0 else (b, 4 + j // 2, 8)
         device.play(x, y, j)
@@ -872,7 +964,10 @@ def play(a, b):
     for device in (a, b):
         device.board(9)
     a.screenshot("match-result.png")
-    print("通过：双设备配对、好友接受正式邀请、落子、退到后台后同步恢复、黑棋连五与双方一致结算。", flush=True)
+    b.click("互动")
+    b.click("打得漂亮")
+    a.wait_text("对手说：打得漂亮", 10)
+    print("通过：双设备配对、好友接受正式邀请、落子、退到后台后同步恢复、黑棋连五与双方一致结算，终局后仍能互动。", flush=True)
 
     for device in (a, b):
         device.click("回游戏列表")

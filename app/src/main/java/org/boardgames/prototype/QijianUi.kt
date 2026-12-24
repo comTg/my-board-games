@@ -151,18 +151,24 @@ internal fun QijianApp(
     val newInvite = state.invitation?.status == QijianInviteStatus.INCOMING
     val pages = rememberSaveableStateHolder()
     var dialog by rememberSaveable(page) { mutableStateOf<QDialog?>(null) }
+    val stage = remember { TalkStage() }
+    val online = page == QijianPage.MATCH && state.match != null && state.match.aiDifficulty == null
+    var talking by rememberSaveable(page) { mutableStateOf(false) }
+    if (!state.talk.enabled && talking) SideEffect { talking = false }
     BackHandler(parent != null) { parent?.let(navigate) }
-    QijianTheme {
-        Surface(Modifier.fillMaxSize(), color = Q.paper) {
-            Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
+    BackHandler(talking) { talking = false }
+    QijianTheme { CompositionLocalProvider(LocalTalkStage provides stage) {
+        Surface(Modifier.fillMaxSize(), color = Q.paper) { Box(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize().talkShake(stage).windowInsetsPadding(WindowInsets.safeDrawing).imePadding()) {
                 val pageTitle = when (page) {
                     QijianPage.DETAIL -> "${state.selectedGame.title}棋桌"
                     QijianPage.MATCH -> state.match?.game?.title ?: page.title()
                     QijianPage.INVITE -> if (state.invitation?.type == QijianInviteType.ROOM) "邀请码房间" else page.title()
                     else -> page.title()
                 }
-                AppBar(page, pageTitle, newInvite, navigate, openUpdates, hasUpdate) { dialog = QDialog.MATCH_MENU }
-                Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                AppBar(page, pageTitle, newInvite, navigate, openUpdates, hasUpdate, talk = if (online) state.talk.enabled else null,
+                    talking, onTalk = { talking = !talking }) { dialog = QDialog.MATCH_MENU }
+                Box(Modifier.weight(1f).fillMaxWidth().talkViewport(stage), contentAlignment = Alignment.TopCenter) {
                     AnimatedContent(
                         targetState = page,
                         transitionSpec = {
@@ -200,9 +206,15 @@ internal fun QijianApp(
                         }
                     }
                 }
+                if (online && talking) TalkTray(state.talk) { line, tile ->
+                    dispatch(QijianAction.Say(line))
+                    if (line.drawn) stage.send(line, tile)
+                    talking = false
+                }
                 if (page in tabs) BottomTabs(page, newInvite, navigate)
             }
-        }
+            if (online) TalkOverlay(stage, state.talk) { dispatch(QijianAction.TalkPlayed(it)) }
+        } }
         dialog?.let { current ->
             val dismiss = { dialog = null }
             val room = state.invitation?.type == QijianInviteType.ROOM
@@ -228,7 +240,13 @@ internal fun QijianApp(
             AlertDialog(
                 onDismissRequest = { dismiss() }, containerColor = Q.surface,
                 shape = QStepShape,
-                title = { Text(title, color = Q.ink, style = QType.title) }, text = { QMeta(detail) },
+                title = { Text(title, color = Q.ink, style = QType.title) },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        QMeta(detail)
+                        if (current == QDialog.MATCH_MENU && !local) TalkSwitch(state.talk.large) { dispatch(QijianAction.SetLargeTalk(it)) }
+                    }
+                },
                 confirmButton = {
                     QButton(confirm, tone = if (destructive) QTone.DANGER else QTone.PRIMARY,
                         enabled = !destructive || action != null) {
@@ -242,13 +260,13 @@ internal fun QijianApp(
                 } else null,
             )
         }
-    }
+    } }
 }
 
 @Composable
 private fun AppBar(
     page: QijianPage, title: String, incoming: Boolean, navigate: (QijianPage) -> Unit,
-    openUpdates: (() -> Unit)?, hasUpdate: Boolean, onMenu: () -> Unit,
+    openUpdates: (() -> Unit)?, hasUpdate: Boolean, talk: Boolean?, talking: Boolean, onTalk: () -> Unit, onMenu: () -> Unit,
 ) {
     val parent = page.parent()
     Row(Modifier.fillMaxWidth().background(Q.bar).heightIn(min = 60.dp).padding(horizontal = 12.dp),
@@ -268,8 +286,11 @@ private fun AppBar(
             }
         } else {
             QIconButton("back", "返回") { navigate(parent) }
+            // Balances the second button on the right, so the title stays in the middle.
+            if (talk != null) Spacer(Modifier.size(48.dp))
             Text(title,
                 modifier = Modifier.weight(1f), textAlign = TextAlign.Center, color = Q.ink, style = QType.headline)
+            if (talk != null) QIconButton("talk", if (talking) "收起互动" else "互动", talk, active = talking, onClick = onTalk)
             when {
                 page == QijianPage.MATCH -> QIconButton("more", "棋局操作", onClick = onMenu)
                 page != QijianPage.INVITE && incoming -> QIconButton("mail", "收到新邀请", badge = true) { navigate(QijianPage.INVITE) }
@@ -308,11 +329,12 @@ private fun BottomTabs(page: QijianPage, incoming: Boolean, navigate: (QijianPag
 private fun Badge(modifier: Modifier = Modifier) = Box(modifier.size(7.dp).background(Q.gold))
 
 @Composable
-internal fun QIconButton(icon: String, label: String, enabled: Boolean = true, badge: Boolean = false, onClick: () -> Unit) {
+internal fun QIconButton(icon: String, label: String, enabled: Boolean = true, badge: Boolean = false,
+                         active: Boolean = false, onClick: () -> Unit) {
     Box(Modifier.size(48.dp)
         .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
         .semantics { contentDescription = label }
-        .padding(3.dp).qPanel(Q.surface2, depth = 2.dp), contentAlignment = Alignment.Center) {
+        .padding(3.dp).qPanel(if (active) Q.leaf else Q.surface2, if (active) Q.green else Q.line, depth = 2.dp), contentAlignment = Alignment.Center) {
         QIcon(icon, if (enabled) Q.green else Q.muted.copy(alpha = .5f))
         if (badge) Badge(Modifier.align(Alignment.TopEnd).padding(top = 9.dp, end = 9.dp))
     }
@@ -1003,6 +1025,10 @@ internal fun QIcon(name: String, color: Color, modifier: Modifier = Modifier.siz
             "next" -> { line(4, 12, 19, 12); poly(13, 6, 19, 12, 13, 18) }
             "close" -> { line(7, 7, 17, 17); line(17, 7, 7, 17) }
             "more" -> for (x in 5..19 step 7) drawCircle(color, 1.6f * u, point(x.toFloat(), 12f))
+            "talk" -> {
+                poly(4, 5, 20, 5, 20, 16, 12, 16, 8, 20, 8, 16, 4, 16, 4, 5)
+                for (x in 9..15 step 6) drawCircle(color, 1.3f * u, point(x.toFloat(), 10.5f))
+            }
             "plus" -> { line(5, 12, 19, 12); line(12, 5, 12, 19) }
             "mail" -> { rect(3, 5, 18, 14); poly(4, 7, 12, 13, 20, 7) }
             "friends" -> {

@@ -31,7 +31,7 @@ python -I .claude/skills/run-my-board-games/driver.py solo
 python -I .claude/skills/run-my-board-games/driver.py play
 ```
 
-用 `QIJIAN_TEST_RELAY` 配置的中继配对两台干净模拟器：打开二维码页后，通过分享并粘贴配对码建立连接。接受正式邀请，操作棋盘，验证接收设备返回前台后继续及获胜结果一致；再用一次性游戏邀请码单独开局。读取 `pair-confirm.png`、`play-invite.png`、`reconnecting.png` 和 `match-result.png`。这不验证真实摄像头扫码或实际的 Wi-Fi／移动数据切换。
+用 `QIJIAN_TEST_RELAY` 配置的中继配对两台干净模拟器：打开二维码页后，通过分享并粘贴配对码建立连接。接受正式邀请，操作棋盘，验证接收设备返回前台后继续及获胜结果一致；再用一次性游戏邀请码单独开局。对局中还会验证互动：双向发短句、扔番茄糊住对方大半个屏幕、点一下擦掉且不误选棋盘、关闭「好友的大动画」后只剩小号，以及终局后仍能发短句。动画没有文字，驱动按番茄的颜色占比判断。读取 `pair-confirm.png`、`play-invite.png`、`reconnecting.png`、`talk-tray.png`、`talk-tomato.png` 和 `match-result.png`。这不验证真实摄像头扫码或实际的 Wi-Fi／移动数据切换。
 
 ## 三台设备配对验收
 

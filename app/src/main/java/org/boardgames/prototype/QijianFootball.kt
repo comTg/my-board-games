@@ -373,7 +373,7 @@ private fun FootballBand(view: FootballView, seat: Int, peerName: String, over: 
 
 @Composable
 private fun FootballSeat(modifier: Modifier, name: String, self: Boolean, holder: Boolean, cooling: Boolean, status: String) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+    Row(modifier.talkSeat(self, 26.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
         Canvas(Modifier.size(26.dp)) { drawFootballToken(center, size.minDimension / 2, self) }
         Column(Modifier.weight(1f)) {
             Text("$name · ${if (holder) "持球" else "防守"}", color = if (holder) Q.gold else Q.ink, fontWeight = FontWeight.Bold,
