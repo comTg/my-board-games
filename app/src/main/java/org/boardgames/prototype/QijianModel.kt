@@ -101,7 +101,11 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private var footballGame: FootballGame? = null
     private var previousFootball: FootballGame? = null
 
+    private val talk = QijianTalk()
+    private var largeTalk = prefs.getBoolean("largeTalk", true)
+
     private fun replaceGame(next: Game) {
+        talk.clear()
         previousFinish = game?.takeIf { it.host && it.position.winner != null }
         game = next
         aiJob?.cancel()
@@ -113,6 +117,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     }
 
     private fun replaceFootball(next: FootballGame) {
+        talk.clear()
         previousFootball = footballGame?.takeIf { it.host && it.session.over }
         footballGame = next
         aiJob?.cancel()
@@ -126,6 +131,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private fun startAi(boardGame: BoardGame, difficulty: AiDifficulty) {
         if (!checkIdle()) return
+        talk.clear()
         aiJob?.cancel()
         if (boardGame == BoardGame.FOOTBALL) {
             footballAiJob?.cancel()
@@ -232,7 +238,8 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     suspend fun awaitStopped() { worker?.join() }
 
     fun dispatch(action: QijianAction) {
-        if (action != QijianAction.ClearMessage) message = null
+        // The page reports these on its own; only what the player does dismisses a message.
+        if (action != QijianAction.ClearMessage && action !is QijianAction.TalkPlayed) message = null
         when (action) {
             is QijianAction.Navigate -> page = action.page
             is QijianAction.SetRelay -> setRelay(action.address)
@@ -296,11 +303,41 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 }
             }
             QijianAction.ClearMessage -> message = null
+            is QijianAction.Say -> if (page == QijianPage.MATCH) say(action.line)
+            is QijianAction.TalkPlayed -> talk.played(action.id)
+            is QijianAction.SetLargeTalk -> {
+                largeTalk = action.large
+                prefs.edit().putBoolean("largeTalk", largeTalk).apply()
+            }
             is QijianAction.FootballPick -> if (page == QijianPage.MATCH) footballSession()?.pick(action.kind)
             is QijianAction.FootballTarget -> if (page == QijianPage.MATCH) footballSession()?.target(action.value)
             QijianAction.FootballLock -> if (page == QijianPage.MATCH) lockFootball()
         }
         publish()
+    }
+
+    private data class Online(val id: String, val peer: String, val game: BoardGame, val reachable: Boolean)
+
+    /** The match on screen, live or just finished. A finished one is no longer polled, so its last state says nothing. */
+    private fun online(): Online? = if (aiGame != null || footballAi != null) null
+        else game?.let { Online(it.id, it.peer, it.position.game, it.connected || it.position.winner != null) }
+            ?: footballGame?.let { Online(it.id, it.peer, BoardGame.FOOTBALL, it.connected || it.session.over) }
+
+    private fun canTalk() = ready && online()?.reachable == true
+
+    private fun say(line: TalkLine) {
+        if (!canTalk()) return
+        val match = online() ?: return
+        val ticket = talk.say(line, now()) ?: return
+        request(match.peer, gamePacket("say", match.id, match.game).put("line", line.wireId)) { reply ->
+            when (reply?.optString("status")) {
+                "ok" -> talk.delivered(ticket)
+                "gone" -> talk.failed(ticket, "好友已离开")
+                // Older builds reject the whole frame, newer ones a line they do not have yet.
+                "invalid" -> talk.failed(ticket, "好友需更新棋间")
+                else -> talk.failed(ticket, UNSENT)
+            }
+        }
     }
 
     private fun footballSession() = footballAi?.session ?: footballGame?.session
@@ -443,6 +480,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private fun pauseGame() {
         game?.let { it.checking = false; it.pending = false; it.candidate = null; it.connected = false }
         footballGame?.let { it.checking = false; it.pending = false; it.connected = false }
+        talk.interrupted(UNSENT)
     }
 
     private fun receive(event: JSONObject) {
@@ -499,6 +537,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private fun tick() {
         val time = now()
+        talk.tick(time, visible = page == QijianPage.MATCH)
         connect()
         if (pairCode != null && time >= pairCodeUntil) pairCode = null
         pairing?.takeIf { time >= it.until }?.let { pairing = null; message = "配对请求已过期。" }
@@ -941,6 +980,12 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 }
                 return answer("ok")
             }
+            // Never touches the board or the connection state: a lost or repeated line changes no game.
+            "say" -> {
+                if (online()?.let { it.id == id && it.peer == peer } != true) return answer("gone")
+                talk.hear(TalkLine.fromWire(body.optString("line")) ?: return answer("invalid"))
+                return answer("ok")
+            }
         }
         val boardGame = readGame(body) ?: return answer("invalid")
         if (kind == "fball_ping" || kind == "fball_sync") {
@@ -1036,6 +1081,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 },
             message, pairCalling, selectedGame, selectedDifficulty,
             relayAddress = relayAddress, canChangeRelay = canChangeRelay(), relayError = relayError,
+            talk = talk.state(canTalk(), largeTalk),
         )
     }
 
@@ -1116,6 +1162,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         const val CODE_TTL = 5 * 60_000L
         const val INVITE_TTL = 30_000L
         const val OPEN_TTL = 60_000L
+        const val UNSENT = "没发出去"
         const val RELAY_TIMEOUT = "中继连接超时，正在自动重试。请检查网络和 HTTPS 地址。"
         const val RELAY_START_FAILED = "无法启动中继连接，正在自动重试。请检查 HTTPS 地址。"
         const val RELAY_LIBRARY_FAILED = "无法加载联机库，正在自动重试。请检查 APK 架构。"

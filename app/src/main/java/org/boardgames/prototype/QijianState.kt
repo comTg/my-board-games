@@ -28,6 +28,7 @@ internal data class QijianState(
     val relayAddress: String? = null,
     val canChangeRelay: Boolean = true,
     val relayError: String? = null,
+    val talk: TalkState = TalkState(),
 )
 
 internal data class QijianInvitation(
@@ -102,6 +103,9 @@ internal sealed interface QijianAction {
     data object Retry : QijianAction
     data object Rematch : QijianAction
     data object ClearMessage : QijianAction
+    data class Say(val line: TalkLine) : QijianAction
+    data class TalkPlayed(val id: Int) : QijianAction
+    data class SetLargeTalk(val large: Boolean) : QijianAction
     data class FootballPick(val kind: FootballKind) : QijianAction
     data class FootballTarget(val value: Int) : QijianAction
     data object FootballLock : QijianAction

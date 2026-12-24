@@ -166,7 +166,8 @@ internal fun QuoridorMatchPage(
             for (side in 1..2) {
                 QuoridorSeat(
                     if (side == match.myStone) "你" else peer, side, position.stock[side - 1],
-                    result == null && playable && !match.pending && position.turn == side, Modifier.weight(1f),
+                    result == null && playable && !match.pending && position.turn == side,
+                    Modifier.weight(1f).talkSeat(side == match.myStone, 29.dp),
                 )
             }
         }
