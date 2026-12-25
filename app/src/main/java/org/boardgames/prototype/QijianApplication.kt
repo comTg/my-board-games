@@ -1,14 +1,8 @@
 package org.boardgames.prototype
 
 import android.app.Application
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.ViewModelStore
 
-/** The in-memory game survives an Activity recreation, but not process death. */
 class QijianApplication : Application() {
-    private val playerModels = ViewModelStore()
-
-    internal val player: QijianModel by lazy {
-        ViewModelProvider(playerModels, ViewModelProvider.AndroidViewModelFactory.getInstance(this))[QijianModel::class.java]
-    }
+    // Created with the first Activity, so RestartActivity's own process never loads a core.
+    internal val coreHost by lazy { CoreHost(this) }
 }

@@ -35,11 +35,14 @@
 | Android 界面 | Kotlin + Jetpack Compose，界面只负责输入和渲染确认过的局面 |
 | 网络 | Rust + iroh `1.4.1`，通过 JNI 给 Kotlin 暴露建房、加入、发消息和连接事件；本地默认只打 `arm64-v8a`，GitHub 发布版兼容 `arm64-v8a` 和 `x86_64` |
 | 棋局 | 独立的规则与状态模块，规则可单测，不依赖 Android 界面或中继 |
+| 模块 | `core` 放全部游戏规则、AI、界面和对局逻辑；`app` 是壳，只管 Android 入口、Rust 库和更新；`host` 是两者的约定，以及壳提供给 `core` 的设备身份、联机桥和公共库 |
 | 中继 | 复用 `../my-relay`，以 `../my-relay/examples/peer.rs` 为客户端接入参考；通过自定义 RelayMap 配置，不依赖公共中继 |
 
 `my-relay` 是 iroh 传输中继，不是游戏服务器。两台设备用 EndpointId 建立加密连接，能打洞就直连，打不通就走中继。游戏使用独立的 ALPN，例如 `my-board-games/1`。固定设备身份应保存在应用私有存储中，并用 Android Keystore 保护私钥材料；私钥不进邀请、不写日志。
 
 发布版不内置中继。在「游戏 → 中继设置」填写你可使用的 iroh 中继 HTTPS 根地址（例如 `https://relay.example.org`），双方使用同一地址后再配对或开局。地址仅存本机，不进入配对码、游戏邀请码或新版诊断邀请码。中继必须提供 Android 信任且与地址匹配的 TLS 证书；App 不关闭证书校验。未配置或清除地址时，离线人机照常可玩。
+
+`core` 单独打成 `core.jar`：APK 里带一份，更新时再下载新的，壳按 `QijianCore.ENTRY` 的类名在运行时加载。所以 `app` 在编译时看不到 `core`；`core` 也不能使用 `R` 资源，图片放在 `core/src/main/resources/art`，沿用矢量图 XML 格式。改动 `app`、`host` 或 `native` 时必须发新 APK。`host` 的内容和编译器版本会算成一个标识，壳只加载标识相同的 `core`，两者不会错配。
 
 ## 三、邀请和棋局同步
 
@@ -59,7 +62,7 @@
 
 - 构建需要 JDK 17、Android SDK 36、NDK `28.2.13676358`（r28c）、Rust 和 `cargo-ndk`。用 Android Studio 配置 SDK，或设置 `ANDROID_HOME`；将 JDK、Rust 和 `cargo-ndk` 加入构建环境。
 - 首次准备：`rustup target add aarch64-linux-android`、`cargo install cargo-ndk --version 4.1.2 --locked`。在 Windows 执行 `.\gradlew.bat :app:assembleDebug`，默认产物为 `app/build/outputs/apk/debug/app-debug.apk`（`arm64-v8a`）。使用 x86_64 模拟器时先执行 `rustup target add x86_64-linux-android`，再用 `-PandroidAbis=x86_64` 构建；要让同一个 APK 兼容真机和模拟器，用 `-PandroidAbis=arm64-v8a,x86_64`。
-- 自动测试：`cargo test --manifest-path native/Cargo.toml --locked` 覆盖临时 TLS 中继上的回显和对局传输；`./gradlew.bat :app:testDebugUnitTest` 覆盖游戏规则、快照回放、邀请码格式、二维码编解码、好友列表迁移和在线状态，以及 AI 合法走法和难度战术回归；互动部分覆盖冷却、失败提示和各种屏幕尺寸下的动画绘制。
+- 自动测试：`cargo test --manifest-path native/Cargo.toml --locked` 覆盖临时 TLS 中继上的回显和对局传输；`./gradlew.bat testDebugUnitTest` 覆盖游戏规则、快照回放、邀请码格式、二维码编解码、好友列表迁移和在线状态，以及 AI 合法走法和难度战术回归；互动部分覆盖冷却、失败提示和各种屏幕尺寸下的动画绘制。
 - 离线模拟器验收：`python -I .claude/skills/run-my-board-games/driver.py solo` 验证黑白棋、井字棋三档，以及五子棋简单／困难档和难度切换；`python -I .claude/skills/run-my-board-games/driver.py solo-new` 验证四子棋和中国象棋三档。两个模式都在断网模拟器上检查开局、AI 应手和认输结算。
 - 联机模拟器验收：通过环境变量 `QIJIAN_TEST_RELAY` 指定可用的 iroh 中继，然后运行同一驱动的 `play`、`games`、`games-new`，分别验证五子棋、黑白棋和井字棋、四子棋和中国象棋。`friends` 用三台模拟器测试扫码、文字配对、好友持久化、指定好友开局和单独解除配对；扫描使用模拟摄像头，不替代真机验收。
 - 步步为营验收：运行驱动的 `solo-quoridor`，验证三档离线 AI、走棋、放墙与结算；配置 `QIJIAN_TEST_RELAY` 后运行 `quoridor`，验证好友邀请、邀请码、后手视角、非法墙、重连及双方到线结算。
@@ -73,10 +76,21 @@
 ## 六、下载、更新与发布
 
 - 在 [GitHub Releases](https://github.com/comTg/my-board-games/releases/latest) 下载 `qijian-release.apk`。同一个签名 APK 支持 `arm64-v8a` 真机与 `x86_64` 模拟器，要求 Android 7.0 或更新版本。以前安装的调试 APK 若与发布版签名不同，不能覆盖升级；卸载会清除本地配对等应用数据。
-- 发布版打开 App 时会检查 GitHub 的最新正式版本；发现更新后，「游戏」页右上角的下载图标显示提示。点「下载并安装」，App 会校验下载文件及 APK 的签名、应用 ID 和版本，再打开 Android 安装器。首次可能需要给「棋间」开启安装未知应用的权限，且每次都由用户在系统界面确认安装。网络不可用时仍能离线下棋。
+- **游戏内容自动更新：** 发布版打开时会检查新内容，约 0.5 MB，在后台下载并校验签名。没有对局、邀请或配对时，切到后台约 5 秒就会换新，下次打开即是新版；也可以在「棋间更新」里点「立即重启」。新内容如果打不开，会自动退回上一版，并且不再下载这一版。
+- **局域网更新：** 手机连着 Wi-Fi 时，会向本地网络广播一句询问（UDP 8840），自动找到更新服务，先问它再问 GitHub。找不到时（例如路由器隔离了设备，或想走 Tailscale），可以在「棋间更新」里手动填地址，例如 `192.168.1.10:8840`；内网 IP 可以用 HTTP，其他地址必须用 HTTPS。不在家时会自动改用 GitHub。
+- **APK 更新：** 只有壳变了才需要。右上角的下载图标会显示提示，点「下载并安装」，App 会校验下载文件及 APK 的签名、应用 ID 和版本，再打开 Android 安装器。首次可能需要给「棋间」开启安装未知应用的权限，且每次都由用户在系统界面确认安装。网络不可用时仍能离线下棋。
 - 只想验证云端编译，可在 Actions 手动运行 **Android Release**；这会运行单元测试，并生成**未签名**的 APK 工件，不会发布供用户更新的版本。
-- 发布新版本时，在 `gradle.properties` 修改 `qijianVersionName`（例如 `0.1.3`）并递增 `qijianVersionCode`；将改动合入默认分支后，推送对应的 `v0.1.3` 标签。Actions 会构建、签名并上传 `qijian-release.apk` 和 `qijian-update.json`，确认版本号比上次正式版更高后才标为最新版本。不要并行推送多个发布标签，也不要以预发布版覆盖最新正式版。
+- 发布新版本时，在 `gradle.properties` 修改 `qijianVersionName`（例如 `0.1.7`）并递增 `qijianVersionCode`，合入默认分支后推送标签。两种标签共用一个版本号，每次发布都要递增：
+
+  | 标签 | 什么时候用 | 发布内容 |
+  | --- | --- | --- |
+  | `core-v0.1.7` | 只改了 `core` | 核心包，手机自动更新 |
+  | `v0.1.7` | 改了 `app`、`host` 或 `native` | APK（内置同版核心包），并同时发布核心包 |
+
+  `host` 变了却推 `core-v*` 时，Actions 会拒绝发布。核心包放在名为 `qijian-core` 的预发布版里，不要删除或改成正式版。不要并行推送多个发布标签，也不要以预发布版覆盖最新正式版。
 - 发布需在仓库的 Actions Secrets 配置 `ANDROID_KEYSTORE_BASE64`（PKCS#12 文件的 Base64）和 `ANDROID_KEYSTORE_PASSWORD`，以及 Actions Variables 的 `ANDROID_SIGNER_SHA256`（发布证书的 64 位十六进制 SHA-256，小写、无冒号）。密钥别名为 `qijian`，密钥与容器使用同一密码。密钥和密码都要在 GitHub 之外安全备份，后续更新务必用同一密钥，且不要把密钥、密码或其 Base64 提交到 Git。
+- 核心包用另一把 P-256 私钥签名，放在 Actions Secrets 的 `QIJIAN_CORE_SIGNING_KEY`（PEM）；对应的公钥是 `gradle.properties` 里的 `qijianCoreKey`，会固定在 APK 里。私钥同样要离线备份：丢了只能换新钥匙并重发 APK，泄露则意味着别人能向手机推送代码。不要放到更新服务器上。
+- 局域网更新服务在 `mirror`，是一个没有依赖的 Node 程序，每 10 分钟从 GitHub 同步一次，验签后再提供给手机。装到能用 SSH 登录的 Windows 主机：`bash mirror/deploy.sh <SSH 主机> <目录> <node.exe 路径> <局域网网卡名>`；状态看 `http://<地址>:8840/api/health`。
 
 ## 七、旧联机诊断与历史验收
 

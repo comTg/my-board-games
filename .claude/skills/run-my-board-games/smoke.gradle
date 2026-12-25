@@ -1,6 +1,6 @@
 // Keep the driver APK separate from regular builds used to install on phones.
 gradle.beforeProject { project ->
-    if (project.path == ':app') {
+    if (project != project.rootProject) {
         project.layout.buildDirectory.set(project.layout.projectDirectory.dir('build/run-skill'))
     }
 }

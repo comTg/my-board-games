@@ -274,7 +274,7 @@ private fun AppBar(
         if (parent == null) {
             Row(Modifier.padding(start = 8.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                QPixelArt(R.drawable.q_pixel_logo, Modifier.size(24.dp))
+                QPixelArt(PixelArt.LOGO, Modifier.size(24.dp))
                 Text("棋间", color = Q.ink, style = QType.title)
             }
             Row {
@@ -493,7 +493,7 @@ private fun FeaturedCartridge(onClick: () -> Unit) {
             Text("15 路 · 率先连五", color = Q.ink2, style = QType.caption)
             QButton("进入棋桌", onClick = onClick)
         }
-        QPixelArt(R.drawable.q_pixel_hero, Modifier.weight(.95f).heightIn(max = 156.dp).aspectRatio(142f / 108))
+        QPixelArt(PixelArt.HERO, Modifier.weight(.95f).heightIn(max = 156.dp).aspectRatio(142f / 108))
     }
 }
 

@@ -13,7 +13,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-internal object DeviceIdentity {
+object DeviceIdentity {
     private const val ALIAS = "board_games_device_identity_v1"
     private const val TRANSFORMATION = "AES/GCM/NoPadding"
     private const val KEY_SIZE = 32

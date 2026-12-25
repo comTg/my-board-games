@@ -15,4 +15,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "my-board-games"
-include(":app")
+include(":app", ":core", ":host")

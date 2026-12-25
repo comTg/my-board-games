@@ -1,0 +1,137 @@
+// Keeps a verified copy of the published game cores and serves it to phones on the home network.
+// Usage: node mirror.mjs   (reads config.json next to it: port, repo, key)
+import { createHash, createPublicKey, verify } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createSocket } from 'node:dgram';
+import { createServer } from 'node:http';
+import { join } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const MANIFEST = /^qijian-core-([0-9a-f]{12})\.json$/;
+const FILE = /^(qijian-core-[0-9a-f]{12}\.json|qijian-core-[1-9][0-9]{0,9}\.jar)$/;
+const MAX_JAR = 32 * 1024 * 1024;
+const FINDER_PORT = 8840;
+
+export class Mirror {
+  #running = null;
+  #started = -Infinity;
+  #etag = null;
+  status = { lastSync: null, error: null };
+
+  constructor({ dir, repo, key, api = 'https://api.github.com' }) {
+    this.dir = dir;
+    this.url = `${api}/repos/${repo}/releases/tags/qijian-core`;
+    this.key = createPublicKey({ key: Buffer.from(key, 'hex'), format: 'der', type: 'spki' });
+  }
+
+  /** Throws unless the release workflow signed this text for this shell. */
+  open(text, host) {
+    const { release, signature } = JSON.parse(text);
+    if (!verify('sha256', Buffer.from(release), this.key, Buffer.from(signature, 'hex'))) throw new Error('bad signature');
+    const core = JSON.parse(release);
+    if (core.schema !== 1 || core.host !== host || !(core.size > 0 && core.size <= MAX_JAR)) throw new Error('bad manifest');
+    return { ...core, jar: `qijian-core-${core.versionCode}.jar` };
+  }
+
+  /** What phones can get right now, by shell. */
+  async cores() {
+    const found = [];
+    for (const name of await readdir(this.dir)) {
+      const host = MANIFEST.exec(name)?.[1];
+      if (!host) continue;
+      try { found.push(this.open(await readFile(join(this.dir, name), 'utf8'), host)); } catch { /* Phones would refuse it too. */ }
+    }
+    return found;
+  }
+
+  /** One sync at a time; later callers join the one that is running. */
+  sync() {
+    this.#started = performance.now();
+    return this.#running ??= this.#sync()
+      .then(() => { this.status = { lastSync: new Date().toISOString(), error: null }; })
+      .catch(error => { this.status = { ...this.status, error: String(error?.message ?? error) }; })
+      .finally(() => { this.#running = null; });
+  }
+
+  async #get(url, headers = {}) {
+    const response = await fetch(url, { headers: { 'User-Agent': 'qijian-mirror', ...headers }, signal: AbortSignal.timeout(60_000) });
+    if (!response.ok && response.status !== 304 && response.status !== 404) throw new Error(`${response.status} from ${new URL(url).host}`);
+    return response;
+  }
+
+  async #store(name, data) {
+    const partial = join(this.dir, `${name}.partial`);
+    await writeFile(partial, data);
+    await rename(partial, join(this.dir, name));
+  }
+
+  async #sync() {
+    await mkdir(this.dir, { recursive: true });
+    const listing = await this.#get(this.url, { Accept: 'application/vnd.github+json', ...(this.#etag && { 'If-None-Match': this.#etag }) });
+    // Nothing changed, or nothing has been published yet.
+    if (listing.status !== 200) return;
+    const assets = new Map((await listing.json()).assets.map(asset => [asset.name, asset.browser_download_url]));
+    const current = new Map((await this.cores()).map(core => [core.host, core]));
+    for (const [name, url] of assets) {
+      const host = MANIFEST.exec(name)?.[1];
+      if (!host) continue;
+      const text = await (await this.#get(url)).text();
+      const core = this.open(text, host);
+      if (core.versionCode <= (current.get(host)?.versionCode ?? 0)) continue;
+      if (!assets.has(core.jar)) throw new Error(`${core.jar} is not published`);
+      const jar = Buffer.from(await (await this.#get(assets.get(core.jar))).arrayBuffer());
+      if (jar.length !== core.size || createHash('sha256').update(jar).digest('hex') !== core.sha256) throw new Error(`${core.jar} is damaged`);
+      // The manifest names the jar, so the jar has to be there first.
+      await this.#store(core.jar, jar);
+      await this.#store(name, text);
+      current.set(host, core);
+    }
+    const needed = new Set([...current.values()].map(core => core.jar));
+    for (const name of await readdir(this.dir)) if (name.endsWith('.jar') && !needed.has(name)) await rm(join(this.dir, name));
+    this.#etag = listing.headers.get('etag');
+  }
+
+  async handle(request, response) {
+    const send = (code, type, body) => response.writeHead(code, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' })
+      .end(request.method === 'HEAD' ? undefined : body);
+    if (request.method !== 'GET' && request.method !== 'HEAD') return send(405, 'text/plain', '');
+    const name = request.url.split('?')[0].slice(1);
+    if (name === 'api/health') {
+      const cores = (await this.cores()).map(({ host, versionName, versionCode }) => ({ host, versionName, versionCode }));
+      return send(200, 'application/json', JSON.stringify({ ok: !this.status.error, ...this.status, cores }));
+    }
+    if (!FILE.test(name)) return send(404, 'text/plain', '');
+    // A phone is asking, so look for something newer soon rather than at the next round.
+    if (MANIFEST.test(name) && performance.now() - this.#started > 60_000) this.sync();
+    const path = join(this.dir, name);
+    const info = await stat(path).catch(() => null);
+    if (!info?.isFile()) return send(404, 'text/plain', '');
+    response.writeHead(200, { 'Content-Type': name.endsWith('.json') ? 'application/json' : 'application/java-archive', 'Content-Length': info.size, 'Cache-Control': 'no-store' });
+    if (request.method === 'HEAD') return response.end();
+    createReadStream(path).on('error', () => response.destroy()).pipe(response);
+  }
+}
+
+/** Phones broadcast a question to find this server, so nobody has to type its address. */
+export function answerPhones(port, finderPort = FINDER_PORT) {
+  const socket = createSocket('udp4');
+  socket.on('message', (message, from) => {
+    if (message.toString('latin1') === 'qijian-mirror?') socket.send(`qijian-mirror ${port}`, from.port, from.address, () => {});
+  });
+  // Typing the address still works without this, so it must never take the server down.
+  socket.on('error', error => console.error(`finder: ${error.message}`));
+  socket.bind(finderPort, '0.0.0.0');
+  return socket;
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+  const here = fileURLToPath(new URL('.', import.meta.url));
+  const { port, repo, key } = JSON.parse(await readFile(join(here, 'config.json'), 'utf8'));
+  const mirror = new Mirror({ dir: join(here, 'data'), repo, key });
+  await mkdir(mirror.dir, { recursive: true });
+  createServer((request, response) => mirror.handle(request, response).catch(() => response.destroy())).listen(port, '0.0.0.0');
+  answerPhones(port);
+  setInterval(() => mirror.sync(), 10 * 60_000);
+  await mirror.sync();
+}
