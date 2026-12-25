@@ -77,7 +77,11 @@ internal fun ReleaseUpdateDialog(updater: AppUpdates, foreground: Boolean, activ
                 installMessage?.let { QMeta(it) }
                 OutlinedTextField(server, { if (it.length <= 256) { server = it; badServer = !updater.setServer(it) } },
                     Modifier.fillMaxWidth(), label = { Text("局域网更新服务") }, placeholder = { Text("192.168.1.10:8840") },
-                    supportingText = if (badServer) { { Text("填内网 IP，或 https 地址") } } else null, isError = badServer,
+                    supportingText = { Text(when {
+                        badServer -> "填内网 IP，或 https 地址"
+                        server.isNotBlank() -> ""
+                        else -> updater.foundServer?.let { "已自动连接 ${it.substringAfter("://")}" } ?: "留空会自动查找"
+                    }) }, isError = badServer,
                     singleLine = true, shape = QStepShape, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             }
         },

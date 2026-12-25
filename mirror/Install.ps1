@@ -28,13 +28,15 @@ Register-ScheduledTask -TaskName $TaskName -Action $action -Trigger (New-Schedul
   -Principal $principal -Settings $settings -Force | Out-Null
 
 $rules = @{
-  "$TaskName-LAN"       = @{ RemoteAddress = 'LocalSubnet'; InterfaceAlias = $LanInterfaceAlias }
-  "$TaskName-Tailscale" = @{ RemoteAddress = '100.64.0.0/10' }
+  "$TaskName-LAN"       = @{ Protocol = 'TCP'; LocalPort = $port; RemoteAddress = 'LocalSubnet'; InterfaceAlias = $LanInterfaceAlias }
+  "$TaskName-Tailscale" = @{ Protocol = 'TCP'; LocalPort = $port; RemoteAddress = '100.64.0.0/10' }
+  # Where phones ask for the address of this server; the port is fixed in the app.
+  "$TaskName-Finder"    = @{ Protocol = 'UDP'; LocalPort = 8840; RemoteAddress = 'LocalSubnet'; InterfaceAlias = $LanInterfaceAlias }
 }
 foreach ($name in $rules.Keys) {
   Remove-NetFirewallRule -Name $name -ErrorAction SilentlyContinue
   $limits = $rules[$name]
-  New-NetFirewallRule -Name $name -DisplayName $name -Direction Inbound -Action Allow -Protocol TCP -LocalPort $port @limits | Out-Null
+  New-NetFirewallRule -Name $name -DisplayName $name -Direction Inbound -Action Allow @limits | Out-Null
 }
 
 Start-ScheduledTask -TaskName $TaskName

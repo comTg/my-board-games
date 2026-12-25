@@ -2,11 +2,13 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdtemp, readdir, rm } from 'node:fs/promises';
+import { createSocket } from 'node:dgram';
+import { once } from 'node:events';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, beforeEach, test } from 'node:test';
-import { Mirror } from './mirror.mjs';
+import { answerPhones, Mirror } from './mirror.mjs';
 
 const HOST = '0123456789ab';
 const keys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
@@ -91,5 +93,19 @@ test('serves published files and nothing else', async () => {
     assert.equal((await get('qijian-core-6.jar', 'POST')).status, 405);
   } finally {
     server.close();
+  }
+});
+
+test('answers phones that look for it and nobody else', async () => {
+  const finder = answerPhones(8840, 0);
+  const phone = createSocket('udp4');
+  try {
+    await once(finder, 'listening');
+    for (const text of ['hello', 'qijian-mirror', 'qijian-mirror?']) phone.send(text, finder.address().port, '127.0.0.1');
+    const [reply] = await once(phone, 'message');
+    assert.equal(reply.toString(), 'qijian-mirror 8840');
+  } finally {
+    phone.close();
+    finder.close();
   }
 });

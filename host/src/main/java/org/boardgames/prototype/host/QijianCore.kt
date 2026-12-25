@@ -31,8 +31,10 @@ interface AppUpdates {
     /** Ends the process and opens the app again. */
     fun restart()
 
-    /** Address of an update server on the home network, asked before GitHub. */
+    /** Address of an update server that the player entered, asked before GitHub. Without one, the shell looks around by itself. */
     val server: String?
+    /** Address of the update server that was found on the local network. */
+    val foundServer: String?
     /** Saves the address, or clears it when blank. False if it is not one the shell may use. */
     fun setServer(address: String): Boolean
 

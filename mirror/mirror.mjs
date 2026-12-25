@@ -3,6 +3,7 @@
 import { createHash, createPublicKey, verify } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
+import { createSocket } from 'node:dgram';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -10,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const MANIFEST = /^qijian-core-([0-9a-f]{12})\.json$/;
 const FILE = /^(qijian-core-[0-9a-f]{12}\.json|qijian-core-[1-9][0-9]{0,9}\.jar)$/;
 const MAX_JAR = 32 * 1024 * 1024;
+const FINDER_PORT = 8840;
 
 export class Mirror {
   #running = null;
@@ -111,12 +113,25 @@ export class Mirror {
   }
 }
 
+/** Phones broadcast a question to find this server, so nobody has to type its address. */
+export function answerPhones(port, finderPort = FINDER_PORT) {
+  const socket = createSocket('udp4');
+  socket.on('message', (message, from) => {
+    if (message.toString('latin1') === 'qijian-mirror?') socket.send(`qijian-mirror ${port}`, from.port, from.address, () => {});
+  });
+  // Typing the address still works without this, so it must never take the server down.
+  socket.on('error', error => console.error(`finder: ${error.message}`));
+  socket.bind(finderPort, '0.0.0.0');
+  return socket;
+}
+
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
   const here = fileURLToPath(new URL('.', import.meta.url));
   const { port, repo, key } = JSON.parse(await readFile(join(here, 'config.json'), 'utf8'));
   const mirror = new Mirror({ dir: join(here, 'data'), repo, key });
   await mkdir(mirror.dir, { recursive: true });
   createServer((request, response) => mirror.handle(request, response).catch(() => response.destroy())).listen(port, '0.0.0.0');
+  answerPhones(port);
   setInterval(() => mirror.sync(), 10 * 60_000);
   await mirror.sync();
 }

@@ -6,6 +6,8 @@ import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URISyntaxException
+import java.net.URL
+import java.net.URLConnection
 import java.util.Locale
 
 /** Any place that serves the published files. Nothing it says is trusted before the signature is checked. */
@@ -15,9 +17,9 @@ internal interface CoreSource {
 }
 
 /** A copy of the published files on the home network. */
-internal class CoreMirror(private val address: String) : CoreSource {
+internal class CoreMirror(val address: String, private val open: (URL) -> URLConnection = URL::openConnection) : CoreSource {
     override fun <T : Any> get(file: String, read: (InputStream) -> T): T? {
-        val connection = URI.create("$address/$file").toURL().openConnection() as HttpURLConnection
+        val connection = open(URI.create("$address/$file").toURL()) as HttpURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 3_000

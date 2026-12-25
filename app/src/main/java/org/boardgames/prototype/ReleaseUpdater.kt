@@ -36,6 +36,8 @@ internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(a
     override val readyContent get() = coreHost.ready
     override var server by mutableStateOf(prefs.getString(SERVER, null)?.let(CoreMirror::parse))
         private set
+    override var foundServer by mutableStateOf<String?>(null)
+        private set
     override var phase by mutableStateOf(UpdatePhase.IDLE)
         private set
     private var release by mutableStateOf<GitHubRelease?>(null)
@@ -51,6 +53,7 @@ internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(a
         val next = if (address.isBlank()) null else CoreMirror.parse(address) ?: return false
         if (next != server) {
             server = next
+            foundServer = null
             nextMirrorCheck = 0
             prefs.edit().putString(SERVER, next).apply()
         }
@@ -62,16 +65,20 @@ internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(a
     override fun check(manual: Boolean) {
         val now = SystemClock.elapsedRealtime()
         val online = manual || now >= nextCheck
-        val mirror = server?.takeIf { online || now >= nextMirrorCheck }?.let(::CoreMirror)
-        if (busy || (!online && mirror == null)) return
+        val nearby = online || now >= nextMirrorCheck
+        if (busy || !nearby) return
         val before = phase
         phase = UpdatePhase.CHECKING
+        nextMirrorCheck = now + 5 * 60 * 1000
         viewModelScope.launch {
+            val chosen = server
+            val mirror = if (chosen != null) CoreMirror(chosen) else {
+                attempt { MirrorFinder.find(app) { ensureActive() } }.getOrNull().also { if (server == null) foundServer = it?.address }
+            }
             // Each source only adds something newer than the one before it, so a mirror that lags behind does no harm.
             val content = listOfNotNull(mirror, GitHubCores.takeIf { online }).map { source ->
                 attempt { coreHost.fetch(source) { ensureActive() } }.onSuccess { it?.let(coreHost::announce) }
             }
-            nextMirrorCheck = SystemClock.elapsedRealtime() + 5 * 60 * 1000
             val apk = if (online) attempt { GitHubReleases.latest(BuildConfig.VERSION_CODE.toLong()) } else null
             apk?.onSuccess { latest ->
                 if (latest != release) readyApk = null
@@ -87,6 +94,8 @@ internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(a
                 online -> UpdatePhase.ERROR
                 else -> before
             }
+            // The address changed in the meantime, so the answer above is not about the one on screen.
+            if (nextMirrorCheck == 0L) check()
         }
     }
 

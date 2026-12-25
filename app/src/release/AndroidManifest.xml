@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Plain HTTP is only used by CoreMirror, for signed files from a private address the player entered. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Plain HTTP is only used by CoreMirror, for signed files from a private address. -->
     <application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic">
         <activity android:name=".RestartActivity" android:exported="false" android:process=":restart"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />
