@@ -795,10 +795,9 @@ def friends_three(a, sdk, stack, staged_apk, address):
             a.click(label)
         peer.wait_text("收到五子棋邀请")
         peer.click("接受邀请")
-        a.wait_text("轮到你落子")
-        peer.wait_text("轮到对手落子")
-        a.tap_cell(7, 7, 0)
-        a.confirm_move("H8")
+        first, _ = turn_order(a, peer)
+        first.tap_cell(7, 7, 0)
+        first.confirm_move("H8")
         for device in (a, peer):
             device.board(1, last_move="H8")
         peer.resign()
@@ -870,6 +869,15 @@ def friends_three(a, sdk, stack, staged_apk, address):
     print("通过：A 解除 B 后拒收 B 的邀请，C 仍能正常受邀、同步落子和结算。", flush=True)
     if scan_error is not None:
         raise DriverError("三设备联机已通过，但摄像头扫码未通过。")
+
+
+def turn_order(a, b, turn="轮到你落子"):
+    """Friend matches deal the sides at random: the device that moves first, then the other one."""
+    first, second = poll(f"一台设备显示「{turn}」", lambda: next(
+        (pair for pair in ((a, b), (b, a)) if pair[0].find(turn) is not None), None))
+    second.wait_text(turn.replace("你", "对手"))
+    print(f"本局 {first.name} 先手。", flush=True)
+    return first, second
 
 
 def resume_guest(a, b, game, screenshot):
@@ -951,9 +959,11 @@ def play(a, b):
     b.wait_text("收到五子棋邀请")
     b.screenshot("play-invite.png")
     b.click("接受邀请")
-    a.wait_text("轮到你落子")
-    b.wait_text("轮到对手落子")
-    a.tap_cells(((4, 7), (4, 7)), 0)
+    a, b = turn_order(a, b)
+    a.tap_cell(4, 7, 0)
+    a.wait_text("确认 E8")
+    a.screenshot("play-preview.png")
+    a.tap_cell(4, 7, 0)
     resume_guest(a, b, "gomoku", "reconnecting.png")
     talk(a, b, 1)
     for j in range(1, 9):
@@ -977,8 +987,7 @@ def play(a, b):
     b.click_scrolled("输入游戏邀请码")
     b.enter_code(room_code)
     b.click("加入对局")
-    a.wait_text("轮到你落子")
-    b.wait_text("轮到对手落子")
+    turn_order(a, b)
     b.click("认输")
     b.click("确认认输")
     a.wait_text("你赢了")
@@ -991,6 +1000,7 @@ def games(a, b):
     a.click("邀请玩黑白棋")
     b.wait_text("收到黑白棋邀请")
     b.click("接受邀请")
+    a, b = turn_order(a, b)
     a.wait_text("2 子 · 当前回合")
     a.wait_text("2 子")
     a.screenshot("reversi-opening.png")
@@ -1030,6 +1040,7 @@ def games(a, b):
     b.click_scrolled("输入游戏邀请码")
     b.enter_code(room_code)
     b.click("加入对局")
+    a, b = turn_order(a, b)
     for j, (device, x, y) in enumerate(((a, 0, 0), (b, 0, 1), (a, 1, 0), (b, 1, 1), (a, 2, 0))):
         device.play(x, y, j, "tic-tac-toe")
     a.wait_text("你赢了")
@@ -1048,10 +1059,10 @@ def games(a, b):
 
 def games_new(a, b):
     def opening(game):
-        for device, turn in ((a, "轮到你落子"), (b, "轮到对手落子")):
+        for device in (a, b):
             device.wait_text(NEW_GAMES[game])
-            device.wait_text(turn)
             device.board(0, game)
+        return turn_order(a, b)
 
     def settled(game, moves):
         for device, outcome in ((a, "你赢了"), (b, "对手赢了")):
@@ -1070,7 +1081,7 @@ def games_new(a, b):
     b.click_scrolled("输入游戏邀请码")
     b.enter_code(room_code)
     b.click("加入对局")
-    opening("connect-four")
+    a, b = opening("connect-four")
     for ply in range(7):
         device, column = (a, 0) if ply % 2 == 0 else (b, 1)
         device.wait_text("轮到你落子")
@@ -1092,7 +1103,7 @@ def games_new(a, b):
     b.wait_text("收到中国象棋邀请")
     b.screenshot("xiangqi-invite.png")
     b.click("接受邀请")
-    opening("xiangqi")
+    a, b = opening("xiangqi")
     # Two red cannons coordinate to checkmate on the seventh ply.
     moves = (
         ((1, 7), (4, 7)),  # B8 → E8
@@ -1123,11 +1134,11 @@ def quoridor_board(device):
         (n for n in device.nodes() if n.get("content-desc", "").startswith("步步为营棋盘")), None))
 
 
-def quoridor_tap(device, x, y, *, guest=False, wall=False):
+def quoridor_tap(device, x, y, *, flipped=False, wall=False):
     board = quoridor_board(device)
     x0, y0, x1, y1 = bounds(board)
     x, y = x + (1 if wall else .5), y + (1 if wall else .5)
-    if guest:
+    if flipped:
         x, y = 9 - x, 9 - y
     device.adb("shell", "input", "tap", round(x0 + x * (x1 - x0) / 9), round(y0 + y * (y1 - y0) / 9))
 
@@ -1220,7 +1231,7 @@ def quoridor_online(a, b):
     for device in (a, b):
         device.wait_text("第 0 手")
         quoridor_board(device)
-    a.wait_text("轮到你行动")
+    a, b = turn_order(a, b, "轮到你行动")
     if a.click_scrolled("放墙"):
         a.scroll_to_top()
     quoridor_tap(a, 0, 0, wall=True)
@@ -1230,11 +1241,11 @@ def quoridor_online(a, b):
     b.click_scrolled("放墙")
     b.click_scrolled("竖墙")
     b.scroll_to_top()
-    quoridor_tap(b, 0, 0, guest=True, wall=True)
+    quoridor_tap(b, 0, 0, flipped=True, wall=True)
     poll("交叉墙被拒绝", lambda: any("交叉" in text(n) for n in b.nodes()))
     b.wait_text("第 1 手")
     b.screenshot("quoridor-invalid-wall.png")
-    quoridor_tap(b, 1, 0, guest=True, wall=True)
+    quoridor_tap(b, 1, 0, flipped=True, wall=True)
     quoridor_confirm(b, wall=True)
     for device in (a, b):
         device.wait_text("第 2 手")
@@ -1251,12 +1262,12 @@ def quoridor_online(a, b):
     for device in (a, b):
         device.wait_text("第 2 手")
     for ply, i in enumerate((67, 13, 58, 22, 49, 31, 40, 49, 31, 58, 22, 67, 13, 76), 3):
-        guest = ply % 2 == 0
-        device = b if guest else a
+        second = ply % 2 == 0
+        device = b if second else a
         device.wait_text("轮到你行动")
-        quoridor_tap(device, i % 9, i // 9, guest=guest)
+        quoridor_tap(device, i % 9, i // 9, flipped=second)
         quoridor_confirm(device)
-        (a if guest else b).wait_text(f"第 {ply} 手")
+        (a if second else b).wait_text(f"第 {ply} 手")
     for device, outcome in ((a, "对手赢了"), (b, "你赢了")):
         device.wait_text(outcome)
         device.wait_text("先抵达对面底线。")
@@ -1271,8 +1282,7 @@ def quoridor_online(a, b):
     b.click_scrolled("输入游戏邀请码")
     b.enter_code(room)
     b.click("加入对局")
-    a.wait_text("轮到你行动")
-    b.wait_text("轮到对手行动")
+    turn_order(a, b, "轮到你行动")
     b.resign()
     a.wait_text("你赢了")
     b.wait_text("对手赢了")

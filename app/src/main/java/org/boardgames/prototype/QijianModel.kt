@@ -74,6 +74,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private data class Game(
         val id: String, val peer: String, val host: Boolean, val type: QijianInviteType,
+        val myStone: Int,
         var position: BoardPosition,
         var candidate: Int? = null,
         var pending: Boolean = false,
@@ -82,7 +83,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         var lastCheck: Long = 0,
         var checking: Boolean = false,
     ) {
-        val myStone get() = if (host) 1 else 2
+        val peerStone get() = 3 - myStone
     }
     private var game: Game? = null
     // Keep one final snapshot available if a rematch starts before the guest syncs.
@@ -723,7 +724,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         opening = true
         lastOpening = now()
         val kind = if (current.type == QijianInviteType.ROOM) "join" else "accept"
-        request(peer, gamePacket(kind, current.id, current.game)) { reply ->
+        request(peer, BoardSnapshot.askSide(gamePacket(kind, current.id, current.game))) { reply ->
             opening = false
             if (offer !== current || current.status != QijianInviteStatus.OPENING || reply == null) return@request
             if (current.game == BoardGame.FOOTBALL) {
@@ -737,9 +738,10 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 return@request
             }
             val position = readPosition(reply, current.id, current.game)
-            if (position != null) {
+            val stone = BoardSnapshot.readGuest(reply)
+            if (position != null && stone != null) {
                 current.status = QijianInviteStatus.STARTED
-                replaceGame(Game(current.id, peer, false, current.type, position))
+                replaceGame(Game(current.id, peer, false, current.type, stone, position))
                 page = QijianPage.MATCH
             } else current.status = if (reply.optString("status") == "busy") QijianInviteStatus.BUSY else QijianInviteStatus.FAILED
         }
@@ -967,7 +969,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 if (type == QijianInviteType.DIRECT && (current.peer != peer || peer !in friends)) return answer("invalid")
                 current.peer = peer
                 current.status = QijianInviteStatus.STARTED
-                val match = Game(id, peer, true, type, BoardPosition.initial(boardGame))
+                val match = Game(id, peer, true, type, 3 - BoardSnapshot.dealGuest(body), BoardPosition.initial(boardGame))
                 replaceGame(match)
                 page = QijianPage.MATCH
                 return snapshot(match)
@@ -1018,8 +1020,8 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 val pos = active.position
                 if (body.optInt("rev", -1) == pos.revision) {
                     val next = when (kind) {
-                        "move" -> (body.opt("cell") as? Int)?.let { pos.play(2, it) }
-                        "resign" -> pos.resign(2)
+                        "move" -> (body.opt("cell") as? Int)?.let { pos.play(active.peerStone, it) }
+                        "resign" -> pos.resign(active.peerStone)
                         else -> null
                     }
                     if (next != null) { active.position = next; active.candidate = null }
@@ -1177,7 +1179,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         fun readGame(body: JSONObject) = BoardSnapshot.readGame(body)
 
         fun snapshot(game: Game, kind: String = "position") =
-            BoardSnapshot.write(gamePacket(kind, game.id, game.position.game), game.position)
+            BoardSnapshot.write(gamePacket(kind, game.id, game.position.game), game.position, game.peerStone)
 
         fun readPosition(body: JSONObject, id: String, game: BoardGame) = BoardSnapshot.read(body, id, game)
 

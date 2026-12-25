@@ -548,8 +548,18 @@ private fun MatchBoard(
         }
         match.candidate?.takeIf { it in match.legalMoves && match.connection.playable }?.let {
             val at = position(game.destination(it))
-            if (!chess) drawCircle(QBoardLight.copy(alpha = .64f), step * .415f, at)
-            if (game == BoardGame.TIC_TAC_TOE || columnDrop) qDrawMark(game, at, step * .31f, match.myStone)
+            if (game == BoardGame.TIC_TAC_TOE || columnDrop) {
+                drawCircle(QBoardLight.copy(alpha = .64f), step * .415f, at)
+                qDrawMark(game, at, step * .31f, match.myStone)
+            } else if (!chess) {
+                val radius = step * .415f
+                // Fade the stone as one layer; its overlapping strips would show through each other.
+                drawContext.canvas.nativeCanvas.apply {
+                    val layer = saveLayerAlpha(at.x - radius, at.y - radius, at.x + radius, at.y + radius, 175)
+                    qDrawMark(game, at, radius, match.myStone)
+                    restoreToCount(layer)
+                }
+            }
             val span = step * .86f
             drawRect(if (columnDrop) QBoardLight else QBoardGreen, at - Offset(span / 2, span / 2), Size(span, span),
                 style = Stroke(1.7.dp.toPx()))

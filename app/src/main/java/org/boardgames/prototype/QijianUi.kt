@@ -632,9 +632,6 @@ private fun GameDetail(state: QijianState, dispatch: (QijianAction) -> Unit, nav
     if (game == BoardGame.QUORIDOR) QuoridorDetailGuide()
 }
 
-private fun BoardGame.seatLine(first: String, second: String) = if (this == BoardGame.FOOTBALL)
-    "$first 先开球，$second 后开球。" else "${first}执${sideName(1)}先行，${second}执${sideName(2)}。"
-
 @Composable
 private fun AiSetup(state: QijianState, dispatch: (QijianAction) -> Unit, navigate: (QijianPage) -> Unit) {
     val game = state.selectedGame
@@ -912,7 +909,7 @@ private fun InvitePage(state: QijianState, dispatch: (QijianAction) -> Unit, nav
                 if (!room) Eyebrow("${game.wireId.uppercase()} / 好友对局", Q.green)
                 QTitle(if (room) "${game.title}房间" else game.title)
                 QMeta(if (code != null) {
-                    if (game == BoardGame.FOOTBALL) "好友加入后开始 · 你先开球" else "好友加入后开始 · 你执${game.sideName(1)}先行"
+                    "好友加入后开始 · ${if (game == BoardGame.FOOTBALL) "你先开球" else "随机先后手"}"
                 } else game.summary())
             }
         }
@@ -920,8 +917,11 @@ private fun InvitePage(state: QijianState, dispatch: (QijianAction) -> Unit, nav
             invite.peerId?.let { QMeta(friendLabel(it)) }
             if (incoming || waiting) {
                 HorizontalDivider(color = Q.line)
-                val (first, second) = if (incoming) "好友" to "你" else "你" to "好友"
-                QMeta(game.seatLine(first, second))
+                QMeta(when {
+                    game != BoardGame.FOOTBALL -> "开局时随机分先后手。"
+                    incoming -> "好友先开球，你后开球。"
+                    else -> "你先开球，好友后开球。"
+                })
             }
         }
         when (status) {

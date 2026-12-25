@@ -2,6 +2,7 @@ package org.boardgames.prototype
 
 import org.json.JSONArray
 import org.json.JSONObject
+import kotlin.random.Random
 
 /** The wire snapshot only carries actions; the rules reconstruct the actual position. */
 internal object BoardSnapshot {
@@ -9,8 +10,18 @@ internal object BoardSnapshot {
     fun readGame(body: JSONObject): BoardGame? = if (!body.has("game")) BoardGame.GOMOKU
         else (body.opt("game") as? String)?.let(BoardGame::fromWire)
 
-    fun write(body: JSONObject, position: BoardPosition): JSONObject = body
-        .put("moves", JSONArray(position.moves)).put("resigned", position.resigned ?: 0)
+    /** A guest that asks reads its side from the snapshot. Older ones never ask and always play second. */
+    fun askSide(body: JSONObject): JSONObject = body.put("side", "random")
+
+    fun dealGuest(request: JSONObject, random: Random = Random.Default): Int =
+        if (request.opt("side") == "random") random.nextInt(1, 3) else 2
+
+    /** Older hosts do not name the guest's side; they always move first. */
+    fun readGuest(body: JSONObject): Int? = if (!body.has("guest")) 2
+        else (body.opt("guest") as? Int)?.takeIf { it in 1..2 }
+
+    fun write(body: JSONObject, position: BoardPosition, guest: Int = 2): JSONObject = body
+        .put("moves", JSONArray(position.moves)).put("resigned", position.resigned ?: 0).put("guest", guest)
 
     fun read(body: JSONObject, id: String, game: BoardGame): BoardPosition? {
         if (body.optString("kind") !in setOf("position", "snapshot") || body.opt("id") != id || readGame(body) != game) return null
