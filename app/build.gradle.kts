@@ -26,10 +26,14 @@ android {
         versionCode = providers.gradleProperty("qijianVersionCode").get().toInt()
         versionName = providers.gradleProperty("qijianVersionName").get()
         ndk.abiFilters += androidAbis
+        // Which cores this shell accepts: built against the same host, signed with this key.
+        buildConfigField("String", "CORE_HOST", "\"${rootProject.extra["coreHostId"]}\"")
+        buildConfigField("String", "CORE_KEY", "\"${providers.gradleProperty("qijianCoreKey").get()}\"")
     }
     buildFeatures { buildConfig = true }
     // cargo-ndk also stages iroh's standalone artifacts; the JNI library links iroh statically.
     packaging.jniLibs.excludes += setOf("**/libiroh-*.so", "**/libiroh_relay-*.so")
+    androidResources { noCompress += "jar" }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -63,6 +67,17 @@ abstract class BuildRust @Inject constructor(private val exec: ExecOperations) :
     }
 }
 
+/** Ships the core as an asset, so the built-in one and a downloaded one start the same way. */
+abstract class StageCore : DefaultTask() {
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val core: ConfigurableFileCollection
+    @get:OutputDirectory abstract val output: DirectoryProperty
+
+    @TaskAction
+    fun stage() {
+        core.singleFile.resolve("core.jar").copyTo(output.get().file("core.jar").asFile, overwrite = true)
+    }
+}
+
 androidComponents {
     val rust = tasks.register<BuildRust>("buildRust") {
         crate.set(rootProject.layout.projectDirectory.dir("native"))
@@ -71,13 +86,19 @@ androidComponents {
         ndk.set(sdkComponents.ndkDirectory)
         output.set(layout.buildDirectory.dir("generated/rustJniLibs"))
     }
-    onVariants { variant -> variant.sources.jniLibs?.addGeneratedSourceDirectory(rust, BuildRust::output) }
+    onVariants { variant ->
+        variant.sources.jniLibs?.addGeneratedSourceDirectory(rust, BuildRust::output)
+        val name = variant.name.replaceFirstChar(Char::uppercase)
+        val bundle = configurations.dependencyScope("bundled${name}Core")
+        dependencies.add(bundle.name, dependencies.project(":core", "${variant.name}Core"))
+        val files = configurations.resolvable("bundled${name}CoreFiles") { extendsFrom(bundle.get()) }
+        val stage = tasks.register<StageCore>("stage${name}Core") { core.from(files) }
+        variant.sources.assets?.addGeneratedSourceDirectory(stage, StageCore::output)
+    }
 }
 
 dependencies {
     implementation(project(":host"))
-    // The shell ships the core but cannot compile against it; see QijianCore.
-    runtimeOnly(project(":core"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

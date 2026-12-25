@@ -660,6 +660,10 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         aiGame?.position?.let { it.winner == null } == true ||
         footballAi?.session?.over == false
 
+    /** Nothing here would be missed after a restart: no match, invitation, pairing or half-filled page. */
+    val idle get() = page == QijianPage.GAMES && !hasLiveMatch() && !opening && offer?.status !in PENDING &&
+        pairing == null && pairCode == null
+
     private fun checkFree() = checkIdle() && requireReady()
 
     private fun checkIdle(): Boolean {

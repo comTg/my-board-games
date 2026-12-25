@@ -5,14 +5,20 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import org.boardgames.prototype.host.AppUpdates
 import org.boardgames.prototype.host.UpdatePhase
@@ -23,6 +29,10 @@ internal fun ReleaseUpdateDialog(updater: AppUpdates, foreground: Boolean, activ
     var installMessage by rememberSaveable { mutableStateOf<String?>(null) }
     val phase = updater.phase
     val latest = updater.newVersion
+    // A new APK brings its own game content, so it goes first.
+    val content = updater.readyContent.takeIf { latest == null }
+    var server by rememberSaveable { mutableStateOf(updater.server.orEmpty()) }
+    var badServer by remember { mutableStateOf(false) }
     val installer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (updater.canInstall()) installWhenReady = true
@@ -53,8 +63,8 @@ internal fun ReleaseUpdateDialog(updater: AppUpdates, foreground: Boolean, activ
         title = { Text("棋间更新", color = Q.ink) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                QMeta("当前版本 ${updater.installedVersion} · GitHub Releases")
-                Text(when (phase) {
+                QMeta("当前版本 ${updater.installedVersion}")
+                Text(if (content != null) "新内容 $content 已就绪，重新打开后生效。" else when (phase) {
                     UpdatePhase.IDLE -> "可以检查是否有新版本。"
                     UpdatePhase.CHECKING -> "正在检查更新…"
                     UpdatePhase.CURRENT -> "已经是最新版本。"
@@ -63,19 +73,25 @@ internal fun ReleaseUpdateDialog(updater: AppUpdates, foreground: Boolean, activ
                     UpdatePhase.READY -> "$latest 已通过验证，可以安装。"
                     UpdatePhase.ERROR -> "未能获取或验证更新。请检查网络后重试。"
                 })
-                if (activeMatch && latest != null) QMeta("安装更新会结束当前对局，建议下完再更新。")
+                if (activeMatch && (latest != null || content != null)) QMeta("更新会结束当前对局，建议下完再更新。")
                 installMessage?.let { QMeta(it) }
+                OutlinedTextField(server, { if (it.length <= 256) { server = it; badServer = !updater.setServer(it) } },
+                    Modifier.fillMaxWidth(), label = { Text("局域网更新服务") }, placeholder = { Text("192.168.1.10:8840") },
+                    supportingText = if (badServer) { { Text("填内网 IP，或 https 地址") } } else null, isError = badServer,
+                    singleLine = true, shape = QStepShape, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri))
             }
         },
         confirmButton = {
             val label = when {
+                content != null -> "立即重启"
                 phase == UpdatePhase.READY -> "安装更新"
                 latest != null -> "下载并安装"
                 else -> "检查更新"
             }
-            QButton(label, enabled = !updater.busy) {
+            QButton(label, enabled = content != null || !updater.busy) {
                 installMessage = null
                 when {
+                    content != null -> updater.restart()
                     phase == UpdatePhase.READY -> installWhenReady = true
                     latest != null -> {
                         installWhenReady = true

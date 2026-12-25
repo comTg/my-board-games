@@ -1,7 +1,7 @@
 package org.boardgames.prototype
 
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
+import java.io.FileNotFoundException
 import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
@@ -48,7 +48,8 @@ internal object GitHubReleases {
         uri.rawUserInfo == null && uri.rawFragment == null && uri.port in setOf(-1, 443) &&
         uri.host?.lowercase(Locale.ROOT) in hosts
 
-    private fun <T> get(start: URI, read: (InputStream) -> T): T {
+    /** Throws [FileNotFoundException] if GitHub answers but has no such file. */
+    fun <T> get(start: URI, read: (InputStream) -> T): T {
         var uri = start
         repeat(5) {
             if (!isTrusted(uri)) throw IOException("Untrusted update URL")
@@ -64,6 +65,7 @@ internal object GitHubReleases {
                         val location = connection.getHeaderField("Location") ?: throw IOException("Missing redirect URL")
                         uri = uri.resolve(location)
                     }
+                    404 -> throw FileNotFoundException(uri.path)
                     else -> throw IOException("GitHub download failed: ${connection.responseCode}")
                 }
             } finally {
@@ -74,15 +76,7 @@ internal object GitHubReleases {
     }
 
     fun latest(installedVersion: Long): GitHubRelease? = get(URI.create("$RELEASES/latest/download/$MANIFEST")) { input ->
-        val json = ByteArrayOutputStream()
-        val buffer = ByteArray(1024)
-        while (true) {
-            val count = input.read(buffer)
-            if (count == -1) break
-            if (json.size() + count > MAX_MANIFEST_BYTES) throw IOException("Update manifest is too large")
-            json.write(buffer, 0, count)
-        }
-        GitHubRelease.parse(json.toString("UTF-8")).takeIf { it.versionCode > installedVersion }
+        GitHubRelease.parse(input.readText(MAX_MANIFEST_BYTES)).takeIf { it.versionCode > installedVersion }
     }
 
     fun download(release: GitHubRelease, output: OutputStream, checkCancelled: () -> Unit) = get(release.apkUri) { input ->
@@ -104,5 +98,14 @@ internal object GitHubReleases {
         }
         val actual = digest.digest().joinToString("") { "%02x".format(it) }
         if (bytes != release.size || actual != release.sha256) throw IOException("APK integrity check failed")
+    }
+}
+
+/** A rolling prerelease that only holds game cores, so it never counts as the latest release of the APK. */
+internal object GitHubCores : CoreSource {
+    override fun <T : Any> get(file: String, read: (InputStream) -> T): T? = try {
+        GitHubReleases.get(URI.create("$RELEASES/download/qijian-core/$file"), read)
+    } catch (_: FileNotFoundException) {
+        null
     }
 }

@@ -15,13 +15,14 @@ def main() -> None:
     parser.add_argument("--tag", required=True)
     parser.add_argument("--output", type=Path, help="Directory with badging.txt and the signed APK")
     parser.add_argument("--previous", type=Path, help="Manifest of the last stable release")
+    parser.add_argument("--core", type=Path, help="core.json of the game core inside the APK")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     properties = dict(re.findall(r"^(qijianVersion(?:Code|Name))=(\S+)$",
                                 (root / "gradle.properties").read_text(encoding="utf-8"), re.MULTILINE))
     name = properties["qijianVersionName"]
     code = int(properties["qijianVersionCode"])
-    if not VERSION.fullmatch(name) or args.tag != f"v{name}" or not 1 <= code <= 2_100_000_000:
+    if not VERSION.fullmatch(name) or args.tag not in (f"v{name}", f"core-v{name}") or not 1 <= code <= 2_100_000_000:
         raise SystemExit("Release tag and version must match qijianVersionName/Code in gradle.properties")
     if args.output is None:
         return
@@ -43,6 +44,9 @@ def main() -> None:
     with apk.open("rb") as stream:
         sha256 = hashlib.file_digest(stream, "sha256").hexdigest()
     manifest = {"schema": 1, "tag": args.tag, "versionCode": code, "size": size, "sha256": sha256}
+    if args.core:
+        # Lets a later core-only release check that installed shells can run it.
+        manifest["host"] = json.loads(args.core.read_text(encoding="utf-8"))["host"]
     (args.output / "qijian-update.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
 
 

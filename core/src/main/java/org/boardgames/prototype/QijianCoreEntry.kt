@@ -29,6 +29,9 @@ class QijianCoreEntry(app: Application) : QijianCore {
     // The in-memory game survives an Activity recreation, but not process death.
     private val player = ViewModelProvider(ViewModelStore(),
         ViewModelProvider.AndroidViewModelFactory.getInstance(app))[QijianModel::class.java]
+    private var screen: QijianScreen? = null
+
+    override val idle get() = player.idle && screen?.diagnostics != true
 
     override fun open(activity: ComponentActivity, updates: AppUpdates?) {
         val clear = Color.TRANSPARENT
@@ -37,6 +40,7 @@ class QijianCoreEntry(app: Application) : QijianCore {
             navigationBarStyle = SystemBarStyle.dark(clear),
         )
         val screen = QijianScreen(activity, player, updates)
+        this.screen = screen
         activity.lifecycle.addObserver(screen)
         activity.setContent { screen.Content() }
     }
@@ -48,8 +52,9 @@ private class QijianScreen(
     private val updates: AppUpdates?,
 ) : DefaultLifecycleObserver {
     private val model = ViewModelProvider(activity)[LobbyModel::class.java]
-    private var diagnostics by mutableStateOf(
+    var diagnostics by mutableStateOf(
         activity.savedStateRegistry.consumeRestoredStateForKey(DIAGNOSTICS)?.getBoolean(DIAGNOSTICS) == true)
+        private set
     private var started by mutableStateOf(false)
     private var startGeneration by mutableStateOf(0)
     private var resumed by mutableStateOf(false)
@@ -90,7 +95,7 @@ private class QijianScreen(
             var showUpdates by rememberSaveable { mutableStateOf(false) }
             LaunchedEffect(resumed) { if (resumed) updates.check() }
             QijianApp(state, player::dispatch, openDiagnostics = { diagnostics = true },
-                openUpdates = { showUpdates = true; updates.check() }, hasUpdate = updates.newVersion != null)
+                openUpdates = { showUpdates = true; updates.check() }, hasUpdate = updates.newVersion != null || updates.readyContent != null)
             if (showUpdates) QijianTheme {
                 ReleaseUpdateDialog(updates, resumed, state.match?.let { it.result == null } == true) { showUpdates = false }
             }
