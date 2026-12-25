@@ -1,6 +1,6 @@
 package org.boardgames.prototype
 
-internal object NativeTransport {
+object NativeTransport {
     init { System.loadLibrary("board_games_native") }
 
     @JvmStatic external fun startHost(key: ByteArray, relay: String, relayOnly: Boolean): Long

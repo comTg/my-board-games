@@ -1,6 +1,5 @@
 package org.boardgames.prototype
 
-import androidx.annotation.DrawableRes
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,7 +16,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.translate
-import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
@@ -80,19 +79,19 @@ internal fun Modifier.qPanel(
 }.clip(QStepShape).background(face).border(1.dp, stroke, QStepShape)
 
 @Composable
-internal fun QPixelArt(@DrawableRes drawable: Int, modifier: Modifier = Modifier) {
-    Image(painterResource(drawable), contentDescription = null, modifier = modifier)
+internal fun QPixelArt(art: PixelArt, modifier: Modifier = Modifier) {
+    Image(rememberVectorPainter(art.image), contentDescription = null, modifier = modifier)
 }
 
 @Composable
 internal fun QGameSprite(game: BoardGame, modifier: Modifier = Modifier) {
     QPixelArt(when (game) {
-        BoardGame.GOMOKU -> R.drawable.q_pixel_gomoku
-        BoardGame.REVERSI -> R.drawable.q_pixel_reversi
-        BoardGame.TIC_TAC_TOE -> R.drawable.q_pixel_tic
-        BoardGame.CONNECT_FOUR -> R.drawable.q_pixel_four
-        BoardGame.XIANGQI -> R.drawable.q_pixel_xiangqi
-        BoardGame.FOOTBALL -> R.drawable.q_pixel_football
-        BoardGame.QUORIDOR -> R.drawable.q_pixel_quoridor
+        BoardGame.GOMOKU -> PixelArt.GOMOKU
+        BoardGame.REVERSI -> PixelArt.REVERSI
+        BoardGame.TIC_TAC_TOE -> PixelArt.TIC
+        BoardGame.CONNECT_FOUR -> PixelArt.FOUR
+        BoardGame.XIANGQI -> PixelArt.XIANGQI
+        BoardGame.FOOTBALL -> PixelArt.FOOTBALL
+        BoardGame.QUORIDOR -> PixelArt.QUORIDOR
     }, modifier)
 }

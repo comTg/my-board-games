@@ -35,11 +35,14 @@
 | Android 界面 | Kotlin + Jetpack Compose，界面只负责输入和渲染确认过的局面 |
 | 网络 | Rust + iroh `1.4.1`，通过 JNI 给 Kotlin 暴露建房、加入、发消息和连接事件；本地默认只打 `arm64-v8a`，GitHub 发布版兼容 `arm64-v8a` 和 `x86_64` |
 | 棋局 | 独立的规则与状态模块，规则可单测，不依赖 Android 界面或中继 |
+| 模块 | `core` 放全部游戏规则、AI、界面和对局逻辑；`app` 是壳，只管 Android 入口、Rust 库和 APK 更新；`host` 是两者的约定，以及壳提供给 `core` 的设备身份、联机桥和公共库 |
 | 中继 | 复用 `../my-relay`，以 `../my-relay/examples/peer.rs` 为客户端接入参考；通过自定义 RelayMap 配置，不依赖公共中继 |
 
 `my-relay` 是 iroh 传输中继，不是游戏服务器。两台设备用 EndpointId 建立加密连接，能打洞就直连，打不通就走中继。游戏使用独立的 ALPN，例如 `my-board-games/1`。固定设备身份应保存在应用私有存储中，并用 Android Keystore 保护私钥材料；私钥不进邀请、不写日志。
 
 发布版不内置中继。在「游戏 → 中继设置」填写你可使用的 iroh 中继 HTTPS 根地址（例如 `https://relay.example.org`），双方使用同一地址后再配对或开局。地址仅存本机，不进入配对码、游戏邀请码或新版诊断邀请码。中继必须提供 Android 信任且与地址匹配的 TLS 证书；App 不关闭证书校验。未配置或清除地址时，离线人机照常可玩。
+
+`app` 在编译时看不到 `core`，只按 `QijianCore.ENTRY` 的类名在运行时创建它，为以后单独更新 `core` 做准备。`core` 不能使用 `R` 资源，图片放在 `core/src/main/resources/art`，沿用矢量图 XML 格式。改动 `app`、`host` 或 `native` 时必须发新 APK。
 
 ## 三、邀请和棋局同步
 
@@ -59,7 +62,7 @@
 
 - 构建需要 JDK 17、Android SDK 36、NDK `28.2.13676358`（r28c）、Rust 和 `cargo-ndk`。用 Android Studio 配置 SDK，或设置 `ANDROID_HOME`；将 JDK、Rust 和 `cargo-ndk` 加入构建环境。
 - 首次准备：`rustup target add aarch64-linux-android`、`cargo install cargo-ndk --version 4.1.2 --locked`。在 Windows 执行 `.\gradlew.bat :app:assembleDebug`，默认产物为 `app/build/outputs/apk/debug/app-debug.apk`（`arm64-v8a`）。使用 x86_64 模拟器时先执行 `rustup target add x86_64-linux-android`，再用 `-PandroidAbis=x86_64` 构建；要让同一个 APK 兼容真机和模拟器，用 `-PandroidAbis=arm64-v8a,x86_64`。
-- 自动测试：`cargo test --manifest-path native/Cargo.toml --locked` 覆盖临时 TLS 中继上的回显和对局传输；`./gradlew.bat :app:testDebugUnitTest` 覆盖游戏规则、快照回放、邀请码格式、二维码编解码、好友列表迁移和在线状态，以及 AI 合法走法和难度战术回归；互动部分覆盖冷却、失败提示和各种屏幕尺寸下的动画绘制。
+- 自动测试：`cargo test --manifest-path native/Cargo.toml --locked` 覆盖临时 TLS 中继上的回显和对局传输；`./gradlew.bat testDebugUnitTest` 覆盖游戏规则、快照回放、邀请码格式、二维码编解码、好友列表迁移和在线状态，以及 AI 合法走法和难度战术回归；互动部分覆盖冷却、失败提示和各种屏幕尺寸下的动画绘制。
 - 离线模拟器验收：`python -I .claude/skills/run-my-board-games/driver.py solo` 验证黑白棋、井字棋三档，以及五子棋简单／困难档和难度切换；`python -I .claude/skills/run-my-board-games/driver.py solo-new` 验证四子棋和中国象棋三档。两个模式都在断网模拟器上检查开局、AI 应手和认输结算。
 - 联机模拟器验收：通过环境变量 `QIJIAN_TEST_RELAY` 指定可用的 iroh 中继，然后运行同一驱动的 `play`、`games`、`games-new`，分别验证五子棋、黑白棋和井字棋、四子棋和中国象棋。`friends` 用三台模拟器测试扫码、文字配对、好友持久化、指定好友开局和单独解除配对；扫描使用模拟摄像头，不替代真机验收。
 - 步步为营验收：运行驱动的 `solo-quoridor`，验证三档离线 AI、走棋、放墙与结算；配置 `QIJIAN_TEST_RELAY` 后运行 `quoridor`，验证好友邀请、邀请码、后手视角、非法墙、重连及双方到线结算。

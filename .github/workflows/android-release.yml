@@ -42,7 +42,7 @@ jobs:
           printf 'RUSTUP_TOOLCHAIN=1.97.1\n' >> "$GITHUB_ENV"
           cargo +1.97.1 install cargo-ndk --version 4.1.2 --locked
       - name: Test and build the APK
-        run: ./gradlew --no-daemon :app:testDebugUnitTest :app:assembleRelease -PandroidAbis=arm64-v8a,x86_64
+        run: ./gradlew --no-daemon testDebugUnitTest :app:assembleRelease -PandroidAbis=arm64-v8a,x86_64
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: qijian-unsigned

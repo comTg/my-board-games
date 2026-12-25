@@ -4,8 +4,7 @@ import org.gradle.process.ExecOperations
 import javax.inject.Inject
 
 plugins {
-    id("com.android.application") version "9.2.1"
-    id("org.jetbrains.kotlin.plugin.compose") version "2.4.0"
+    id("com.android.application")
 }
 
 val minimumApi = 24
@@ -28,10 +27,7 @@ android {
         versionName = providers.gradleProperty("qijianVersionName").get()
         ndk.abiFilters += androidAbis
     }
-    buildFeatures {
-        compose = true
-        buildConfig = true
-    }
+    buildFeatures { buildConfig = true }
     // cargo-ndk also stages iroh's standalone artifacts; the JNI library links iroh statically.
     packaging.jniLibs.excludes += setOf("**/libiroh-*.so", "**/libiroh_relay-*.so")
     compileOptions {
@@ -79,12 +75,9 @@ androidComponents {
 }
 
 dependencies {
-    implementation(platform("androidx.compose:compose-bom:2024.06.00"))
-    implementation("androidx.compose.material3:material3")
-    implementation("androidx.activity:activity-compose:1.8.2")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0")
-    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
-    implementation("com.google.zxing:core:3.5.2")
+    implementation(project(":host"))
+    // The shell ships the core but cannot compile against it; see QijianCore.
+    runtimeOnly(project(":core"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")
 }

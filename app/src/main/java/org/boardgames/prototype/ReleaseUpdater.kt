@@ -22,21 +22,22 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.boardgames.prototype.host.AppUpdates
+import org.boardgames.prototype.host.UpdatePhase
 
 class UpdateFileProvider : FileProvider()
 
-internal enum class UpdatePhase { IDLE, CHECKING, CURRENT, AVAILABLE, DOWNLOADING, READY, ERROR }
-
-internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(app) {
-    var phase by mutableStateOf(UpdatePhase.IDLE)
+internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(app), AppUpdates {
+    override val installedVersion get() = BuildConfig.VERSION_NAME
+    override var phase by mutableStateOf(UpdatePhase.IDLE)
         private set
-    var release by mutableStateOf<GitHubRelease?>(null)
-        private set
+    private var release by mutableStateOf<GitHubRelease?>(null)
+    override val newVersion get() = release?.tag
     private var readyApk: File? = null
     private var nextCheck = 0L
-    val busy get() = phase == UpdatePhase.CHECKING || phase == UpdatePhase.DOWNLOADING
+    override val busy get() = phase == UpdatePhase.CHECKING || phase == UpdatePhase.DOWNLOADING
 
-    fun check(manual: Boolean = false) {
+    override fun check(manual: Boolean) {
         if (busy || (!manual && SystemClock.elapsedRealtime() < nextCheck)) return
         phase = UpdatePhase.CHECKING
         viewModelScope.launch {
@@ -59,7 +60,7 @@ internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(a
         }
     }
 
-    fun download() {
+    override fun download() {
         val latest = release ?: return
         if (busy) return
         phase = UpdatePhase.DOWNLOADING
@@ -88,11 +89,11 @@ internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(a
         }
     }
 
-    fun canInstall(): Boolean = Build.VERSION.SDK_INT < 26 || app.packageManager.canRequestPackageInstalls()
+    override fun canInstall(): Boolean = Build.VERSION.SDK_INT < 26 || app.packageManager.canRequestPackageInstalls()
 
-    fun permissionIntent() = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
+    override fun permissionIntent() = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${app.packageName}"))
 
-    fun installIntent(): Intent? {
+    override fun installIntent(): Intent? {
         val apk = readyApk?.takeIf { it.isFile } ?: run {
             phase = UpdatePhase.ERROR
             return null

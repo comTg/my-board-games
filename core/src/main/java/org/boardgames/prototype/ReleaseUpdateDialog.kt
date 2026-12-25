@@ -14,13 +14,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.unit.dp
+import org.boardgames.prototype.host.AppUpdates
+import org.boardgames.prototype.host.UpdatePhase
 
 @Composable
-internal fun ReleaseUpdateDialog(updater: ReleaseUpdater, foreground: Boolean, activeMatch: Boolean, dismiss: () -> Unit) {
+internal fun ReleaseUpdateDialog(updater: AppUpdates, foreground: Boolean, activeMatch: Boolean, dismiss: () -> Unit) {
     var installWhenReady by rememberSaveable { mutableStateOf(false) }
     var installMessage by rememberSaveable { mutableStateOf<String?>(null) }
     val phase = updater.phase
-    val latest = updater.release
+    val latest = updater.newVersion
     val installer = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { }
     val permission = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (updater.canInstall()) installWhenReady = true
@@ -51,14 +53,14 @@ internal fun ReleaseUpdateDialog(updater: ReleaseUpdater, foreground: Boolean, a
         title = { Text("棋间更新", color = Q.ink) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                QMeta("当前版本 ${BuildConfig.VERSION_NAME} · GitHub Releases")
+                QMeta("当前版本 ${updater.installedVersion} · GitHub Releases")
                 Text(when (phase) {
                     UpdatePhase.IDLE -> "可以检查是否有新版本。"
                     UpdatePhase.CHECKING -> "正在检查更新…"
                     UpdatePhase.CURRENT -> "已经是最新版本。"
-                    UpdatePhase.AVAILABLE -> "发现新版本 ${latest?.tag}。下载后由 Android 确认安装。"
+                    UpdatePhase.AVAILABLE -> "发现新版本 $latest。下载后由 Android 确认安装。"
                     UpdatePhase.DOWNLOADING -> "正在下载并验证新版本…"
-                    UpdatePhase.READY -> "${latest?.tag} 已通过验证，可以安装。"
+                    UpdatePhase.READY -> "$latest 已通过验证，可以安装。"
                     UpdatePhase.ERROR -> "未能获取或验证更新。请检查网络后重试。"
                 })
                 if (activeMatch && latest != null) QMeta("安装更新会结束当前对局，建议下完再更新。")
