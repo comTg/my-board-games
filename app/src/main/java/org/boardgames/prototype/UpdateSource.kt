@@ -10,14 +10,23 @@ import java.net.URL
 import java.net.URLConnection
 import java.util.Locale
 
-/** Any place that serves the published files. Nothing it says is trusted before the signature is checked. */
-internal interface CoreSource {
-    /** Null if the source answers but does not have this file. */
+/**
+ * Any place that serves the published files. Nothing it says is trusted: a game core has to carry the signature of the
+ * release key, and an APK that of the installed app. Everything is null if the source answers but does not have it.
+ */
+internal interface UpdateSource {
+    /** A file of the game core channel. */
     fun <T : Any> get(file: String, read: (InputStream) -> T): T?
+    /** The newest APK this source knows. */
+    fun release(): GitHubRelease?
+    fun <T : Any> apk(release: GitHubRelease, read: (InputStream) -> T): T?
 }
 
 /** A copy of the published files on the home network. */
-internal class CoreMirror(val address: String, private val open: (URL) -> URLConnection = URL::openConnection) : CoreSource {
+internal class CoreMirror(val address: String, private val open: (URL) -> URLConnection = URL::openConnection) : UpdateSource {
+    override fun release() = get(GitHubRelease.MANIFEST, GitHubRelease::read)
+    override fun <T : Any> apk(release: GitHubRelease, read: (InputStream) -> T) = get("qijian-${release.versionCode}.apk", read)
+
     override fun <T : Any> get(file: String, read: (InputStream) -> T): T? {
         val connection = open(URI.create("$address/$file").toURL()) as HttpURLConnection
         try {

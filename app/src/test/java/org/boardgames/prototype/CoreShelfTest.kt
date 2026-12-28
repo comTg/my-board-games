@@ -41,6 +41,8 @@ class CoreShelfTest {
     private fun shelf(builtin: Int = 5) = CoreShelf(File(temporary.root, "cores"), builtin, verifier)
     private fun CoreShelf.add(version: Int) = install(verifier.open(envelope(version)), jar(version).inputStream())
     private fun CoreShelf.versions() = installed().map { it.versionCode }
+    /** The core comes on screen and settles. Without left() afterwards, the process dies there. */
+    private fun CoreShelf.run(version: Int) { starting(version); settled(version) }
 
     @Test fun acceptsOnlyTheReleaseKeyAndThisShell() {
         assertEquals("0.1.6", verifier.open(envelope(6)).versionName)
@@ -89,7 +91,7 @@ class CoreShelfTest {
     }
 
     @Test fun aNewCoreThatDiesGivesWayToTheOneBefore() {
-        shelf().run { add(6); starting(6); settled(6) }
+        shelf().run { add(6); run(6); left() }
         shelf().run { add(7); starting(7) }
         // The process died here, before settled().
         val next = shelf()
@@ -111,28 +113,70 @@ class CoreShelfTest {
     }
 
     @Test fun aProvenCoreGetsThreeChances() {
-        shelf().run { add(6); starting(6); settled(6) }
+        shelf().run { add(6); run(6); left() }
         repeat(2) { shelf().starting(6) }
         assertEquals(listOf(6), shelf().run { starting(6); versions() })
         assertTrue(shelf().versions().isEmpty())
     }
 
-    @Test fun oneGoodStartClearsEarlierFailures() {
-        shelf().run { add(6); starting(6); settled(6) }
+    @Test fun crashingLaterOnGoesBackToTheLastProvenCoreToo() {
+        shelf().run { add(6); run(6); left(); add(7) }
+        repeat(2) { shelf().run(7) }
+        assertEquals(listOf(7, 6), shelf().run { run(7); versions() })
+        assertEquals(listOf(6), shelf().run { assertFalse(wants(verifier.open(envelope(7)))); versions() })
+        // It had proven itself long before, so it is not on trial again.
+        repeat(2) { shelf().starting(6) }
+        assertEquals(listOf(6), shelf().versions())
+    }
+
+    @Test fun leavingInBetweenClearsEarlierFailures() {
+        shelf().run { add(6); run(6); left() }
         repeat(4) {
-            shelf().starting(6)
-            shelf().run { starting(6); settled(6) }
+            repeat(2) { shelf().run(6) }
+            shelf().run { run(6); left() }
         }
         assertEquals(listOf(6), shelf().versions())
     }
 
-    @Test fun olderCoresGoOnceANewOneIsProven() {
-        shelf().run { add(6); starting(6); settled(6); add(7) }
+    @Test fun leavingTooSoonDoesNotClearFailures() {
+        shelf().run { add(6); run(6); left() }
+        repeat(3) {
+            shelf().run { starting(6); left() }
+            shelf().run(6)
+        }
+        assertTrue(shelf().versions().isEmpty())
+    }
+
+    @Test fun comingBackToTheScreenCountsAgain() {
+        shelf().run { add(6); run(6); left() }
+        repeat(3) { shelf().run { run(6); left(); starting(6) } }
+        // Each time the player had left properly first, so these never were three in a row.
+        assertEquals(listOf(6), shelf().versions())
+        repeat(2) { shelf().run(6) }
+        assertTrue(shelf().versions().isEmpty())
+    }
+
+    @Test fun onlyTheLastProvenCoreStaysBehindANewOne() {
+        shelf().run { add(6); run(6); left(); add(7) }
+        shelf().run { run(7); left(); assertEquals(listOf(7, 6), versions()); add(8); add(9) }
+        // 8 never ran, so 7 is the one worth keeping.
+        shelf().run { run(9); left(); assertEquals(listOf(9, 7), versions()) }
+        assertEquals(listOf(9, 7), shelf().run { run(9); versions() })
+    }
+
+    @Test fun aCoreThatFailsItsTrialCostsNoneOfTheProvenOnes() {
+        shelf().run { add(6); run(6); left(); add(7) }
+        shelf().run { run(7); left(); add(8) }
+        shelf().starting(8)
+        shelf().run { assertEquals(listOf(7, 6), versions()); run(7); assertEquals(listOf(7, 6), versions()) }
+    }
+
+    @Test fun readsTheStateOfTheFirstShells() {
+        shelf().add(6)
+        File(temporary.root, "cores/state.json").writeText("""{"good":6,"starting":0,"failures":0,"rejected":[7]}""")
         shelf().run {
-            assertEquals(listOf(7, 6), versions())
-            starting(7)
-            settled(7)
-            assertEquals(listOf(7), versions())
+            assertEquals(listOf(6), versions())
+            assertFalse(wants(verifier.open(envelope(7))))
         }
     }
 
@@ -151,7 +195,7 @@ class CoreShelfTest {
     }
 
     @Test fun survivesABrokenStateFile() {
-        shelf().run { add(6); starting(6); settled(6) }
+        shelf().run { add(6); run(6); left() }
         File(temporary.root, "cores/state.json").writeText("{")
         assertEquals(listOf(6), shelf().versions())
     }

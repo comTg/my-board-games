@@ -29,6 +29,21 @@ import org.boardgames.prototype.host.UpdatePhase
 
 class UpdateFileProvider : FileProvider()
 
+/** GitHub has the last word on APKs. The mirror helps out between its answers, and whenever it is out of reach. */
+internal fun newestApk(github: GitHubRelease?, others: List<GitHubRelease?>, installed: Int): GitHubRelease? =
+    (github ?: others.filterNotNull().maxByOrNull { it.versionCode })?.takeIf { it.versionCode > installed }
+
+/**
+ * What a check without anything new means. Everything is up to date only if someone knew both the game content and the
+ * APK. Away from home the mirror is simply out of reach, but a source that answers has to deliver.
+ */
+internal fun verdict(before: UpdatePhase, online: Boolean, ready: Boolean, content: List<Result<*>>, apkKnown: Boolean) = when {
+    !ready && content.any { it.exceptionOrNull() is UnusableCore } -> UpdatePhase.ERROR
+    apkKnown && content.any { it.isSuccess } -> UpdatePhase.CURRENT
+    online -> UpdatePhase.ERROR
+    else -> before
+}
+
 internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(app), AppUpdates {
     private val coreHost = (app as QijianApplication).coreHost
     private val prefs = app.getSharedPreferences("updates-v1", 0)
@@ -43,6 +58,7 @@ internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(a
     private var release by mutableStateOf<GitHubRelease?>(null)
     override val newVersion get() = release?.tag
     private var readyApk: File? = null
+    private var mirror: CoreMirror? = null
     private var nextCheck = 0L
     private var nextMirrorCheck = 0L
     override val busy get() = phase == UpdatePhase.CHECKING || phase == UpdatePhase.DOWNLOADING
@@ -60,7 +76,11 @@ internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(a
         return true
     }
 
-    override fun restart() = RestartActivity.launch(app)
+    override fun restart() {
+        // The process is about to be killed on screen, which must not count against its core.
+        coreHost.hidden()
+        RestartActivity.launch(app)
+    }
 
     override fun check(manual: Boolean) {
         val now = SystemClock.elapsedRealtime()
@@ -72,27 +92,27 @@ internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(a
         nextMirrorCheck = now + 5 * 60 * 1000
         viewModelScope.launch {
             val chosen = server
-            val mirror = if (chosen != null) CoreMirror(chosen) else {
+            mirror = if (chosen != null) CoreMirror(chosen) else {
                 attempt { MirrorFinder.find(app) { ensureActive() } }.getOrNull().also { if (server == null) foundServer = it?.address }
             }
             // Each source only adds something newer than the one before it, so a mirror that lags behind does no harm.
-            val content = listOfNotNull(mirror, GitHubCores.takeIf { online }).map { source ->
+            val sources = listOfNotNull(mirror, GitHubReleases.takeIf { online })
+            val content = sources.map { source ->
                 attempt { coreHost.fetch(source) { ensureActive() } }.onSuccess { it?.let(coreHost::announce) }
             }
-            val apk = if (online) attempt { GitHubReleases.latest(BuildConfig.VERSION_CODE.toLong()) } else null
-            apk?.onSuccess { latest ->
-                if (latest != release) readyApk = null
-                release = latest
+            val apks = sources.map { source -> attempt { source.release() }.getOrNull() }
+            val github = if (online) apks.last() else null
+            val latest = newestApk(github, apks + release, BuildConfig.VERSION_CODE)
+            if (latest != release) readyApk = null
+            release = latest
+            if (online) {
+                val complete = github != null && content.last().isSuccess
+                nextCheck = SystemClock.elapsedRealtime() + if (complete) 6 * 60 * 60 * 1000 else 60_000
             }
-            if (online) nextCheck = SystemClock.elapsedRealtime() + if (apk?.isSuccess == true) 6 * 60 * 60 * 1000 else 60_000
             phase = when {
                 readyApk?.isFile == true -> UpdatePhase.READY
                 release != null -> UpdatePhase.AVAILABLE
-                // Away from home the mirror is simply out of reach, but one that answers has to deliver.
-                readyContent == null && content.any { it.exceptionOrNull() is UnusableCore } -> UpdatePhase.ERROR
-                (content + apk).any { it?.isSuccess == true } -> UpdatePhase.CURRENT
-                online -> UpdatePhase.ERROR
-                else -> before
+                else -> verdict(before, online, readyContent != null, content, apks.any { it != null })
             }
             // The address changed in the meantime, so the answer above is not about the one on screen.
             if (nextMirrorCheck == 0L) check()
@@ -116,26 +136,32 @@ internal class ReleaseUpdater(private val app: Application) : AndroidViewModel(a
         phase = UpdatePhase.DOWNLOADING
         viewModelScope.launch {
             try {
-                readyApk = withContext(Dispatchers.IO) {
-                    val dir = File(app.cacheDir, "updates")
-                    dir.mkdirs()
-                    dir.listFiles()?.forEach { it.delete() }
-                    val apk = File.createTempFile("qijian-", ".apk", dir)
-                    try {
-                        apk.outputStream().buffered().use { GitHubReleases.download(latest, it) { ensureActive() } }
-                        verifyPackage(apk, latest)
-                        apk
-                    } catch (failure: Exception) {
-                        apk.delete()
-                        throw failure
-                    }
-                }
+                // The copy nearby is quicker to get. GitHub steps in if it is missing, damaged or out of reach.
+                readyApk = mirror?.let { nearby -> attempt { fetch(latest, nearby) { ensureActive() } }.getOrNull() }
+                    ?: withContext(Dispatchers.IO) { fetch(latest, GitHubReleases) { ensureActive() } }
                 phase = UpdatePhase.READY
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
                 phase = UpdatePhase.ERROR
             }
+        }
+    }
+
+    private fun fetch(latest: GitHubRelease, source: UpdateSource, checkCancelled: () -> Unit): File {
+        val dir = File(app.cacheDir, "updates")
+        dir.mkdirs()
+        dir.listFiles()?.forEach { it.delete() }
+        val apk = File.createTempFile("qijian-", ".apk", dir)
+        try {
+            source.apk(latest) { input ->
+                apk.outputStream().buffered().use { GitHubReleases.verifyDownload(latest, input, it, checkCancelled) }
+            } ?: throw IOException("Missing APK ${latest.tag}")
+            verifyPackage(apk, latest)
+            return apk
+        } catch (failure: Exception) {
+            apk.delete()
+            throw failure
         }
     }
 

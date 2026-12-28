@@ -40,8 +40,9 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         handler.removeCallbacks(settle)
+        if (isChangingConfigurations) return
         coreHost.hidden()
-        if (!isChangingConfigurations) handler.postDelayed(makeRoom, 5_000)
+        handler.postDelayed(makeRoom, 5_000)
     }
 
     private companion object { const val CORE = "qijian.core" }

@@ -851,6 +851,7 @@ private fun QijianInvitation.label() = when (status) {
     QijianInviteStatus.EXPIRED -> if (type == QijianInviteType.ROOM) "邀请码已过期" else "邀请已过期"
     QijianInviteStatus.FAILED -> if (type == QijianInviteType.ROOM) "房间连接失败" else "邀请未送达"
     QijianInviteStatus.BUSY -> "好友正在忙"
+    QijianInviteStatus.OUTDATED -> "好友需更新棋间"
 }
 
 @Composable
@@ -928,7 +929,8 @@ private fun InvitePage(state: QijianState, dispatch: (QijianAction) -> Unit, nav
             QijianInviteStatus.SENDING, QijianInviteStatus.OPENING -> Banner(invite.label(), "clock")
             QijianInviteStatus.INCOMING -> Banner("接受后会直接进入棋盘。", "clock")
             QijianInviteStatus.WAITING -> if (!room) Banner("已送达。对方接受后才会开局。", "clock")
-            QijianInviteStatus.EXPIRED, QijianInviteStatus.FAILED, QijianInviteStatus.BUSY -> Banner(invite.label(), "clock", warm = true)
+            QijianInviteStatus.EXPIRED, QijianInviteStatus.FAILED, QijianInviteStatus.BUSY, QijianInviteStatus.OUTDATED ->
+                Banner(invite.label(), "clock", warm = true)
             else -> Unit
         }
         val expiry = if (waiting || incoming) invite.expiresAt else 0L

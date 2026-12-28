@@ -22,7 +22,7 @@ const github = createServer((request, response) => {
     const assets = [...published.keys()].map(name => ({ name, browser_download_url: `${api}/files/${name}` }));
     return response.end(JSON.stringify({ assets }));
   }
-  const data = published.get(request.url.replace('/files/', ''));
+  const data = published.get(request.url.replace('/files/', '').replace('/o/r/releases/', ''));
   return data ? response.end(data) : response.writeHead(404).end();
 });
 await new Promise(done => github.listen(0, '127.0.0.1', done));
@@ -36,12 +36,18 @@ function publish(versionCode, { signer = keys.privateKey, jar = Buffer.from(`cor
   published.set(`qijian-core-${versionCode}.jar`, sent);
 }
 
+function publishApk(versionCode, { apk = Buffer.from(`apk ${versionCode}`), sent = apk } = {}) {
+  const tag = `v0.1.${versionCode}`;
+  published.set('latest/download/qijian-update.json', JSON.stringify({ schema: 1, tag, versionCode, size: apk.length, sha256: createHash('sha256').update(apk).digest('hex') }));
+  published.set(`download/${tag}/qijian-release.apk`, sent);
+}
+
 let mirror;
 beforeEach(async () => {
   published = new Map();
   const dir = await mkdtemp(join(tmpdir(), 'qijian-mirror-'));
   folders.push(dir);
-  mirror = new Mirror({ dir, repo: 'o/r', key, api });
+  mirror = new Mirror({ dir, repo: 'o/r', key, api, site: api });
 });
 
 const versions = async () => (await mirror.cores()).map(core => core.versionCode);
@@ -77,8 +83,56 @@ test('keeps the last good core when the new one is forged, damaged or older', as
   assert.deepEqual(await versions(), [6]);
 });
 
+test('follows the latest APK and keeps only that one', async () => {
+  publishApk(6);
+  await mirror.sync();
+  assert.equal(mirror.apkStatus.error, null);
+  assert.equal((await mirror.apk()).tag, 'v0.1.6');
+  publishApk(7);
+  await mirror.sync();
+  assert.equal((await mirror.apk()).versionCode, 7);
+  assert.deepEqual((await readdir(mirror.dir)).sort(), ['qijian-7.apk', 'qijian-update.json']);
+});
+
+test('keeps the last good APK when the new one is damaged, missing or badly described', async () => {
+  publishApk(6);
+  await mirror.sync();
+  for (const sent of ['apk X', 'apk', 'apk 7 and more']) {
+    publishApk(7, { sent: Buffer.from(sent) });
+    await mirror.sync();
+    assert.match(mirror.apkStatus.error, /damaged/, sent);
+  }
+  published.delete('download/v0.1.7/qijian-release.apk');
+  await mirror.sync();
+  assert.match(mirror.apkStatus.error, /not published/);
+  published.set('latest/download/qijian-update.json', JSON.stringify({ schema: 1, tag: '../evil', versionCode: 8, size: 1, sha256: '0'.repeat(64) }));
+  await mirror.sync();
+  assert.match(mirror.apkStatus.error, /manifest/);
+  assert.equal((await mirror.apk()).versionCode, 6);
+  assert.deepEqual((await readdir(mirror.dir)).sort(), ['qijian-6.apk', 'qijian-update.json']);
+});
+
+test('a broken APK does not hold up game cores', async () => {
+  publish(6);
+  publishApk(6, { sent: Buffer.from('apk X') });
+  await mirror.sync();
+  assert.deepEqual(await versions(), [6]);
+  assert.equal(mirror.status.error, null);
+  assert.equal(await mirror.apk(), null);
+});
+
+test('gets an APK that went missing here again', async () => {
+  publishApk(6);
+  await mirror.sync();
+  await rm(join(mirror.dir, 'qijian-6.apk'));
+  assert.equal(await mirror.apk(), null);
+  await mirror.sync();
+  assert.equal((await mirror.apk()).versionCode, 6);
+});
+
 test('serves published files and nothing else', async () => {
   publish(6);
+  publishApk(6);
   await mirror.sync();
   const server = createServer((request, response) => mirror.handle(request, response));
   await new Promise(done => server.listen(0, '127.0.0.1', done));
@@ -86,8 +140,13 @@ test('serves published files and nothing else', async () => {
   try {
     assert.equal(await (await get('qijian-core-6.jar')).text(), 'core 6');
     assert.equal(mirror.open(await (await get(`qijian-core-${HOST}.json`)).text(), HOST).versionCode, 6);
-    assert.equal((await (await get('api/health')).json()).cores[0].versionName, '0.1.6');
-    for (const path of ['', 'qijian-core-7.jar', 'config.json', '../config.json', '%2e%2e/config.json', 'qijian-core-6.jar.partial']) {
+    assert.equal(await (await get('qijian-6.apk')).text(), 'apk 6');
+    assert.equal((await (await get('qijian-update.json')).json()).tag, 'v0.1.6');
+    const health = await (await get('api/health')).json();
+    assert.equal(health.ok, true);
+    assert.equal(health.cores[0].versionName, '0.1.6');
+    assert.equal(health.apk.tag, 'v0.1.6');
+    for (const path of ['', 'qijian-core-7.jar', 'qijian-7.apk', 'config.json', '../config.json', '%2e%2e/config.json', 'qijian-core-6.jar.partial']) {
       assert.equal((await get(path)).status, 404, path);
     }
     assert.equal((await get('qijian-core-6.jar', 'POST')).status, 405);

@@ -1,26 +1,33 @@
-// Keeps a verified copy of the published game cores and serves it to phones on the home network.
+// Keeps a verified copy of the published game cores and the latest APK, and serves it to phones on the home network.
 // Usage: node mirror.mjs   (reads config.json next to it: port, repo, key)
 import { createHash, createPublicKey, verify } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { createSocket } from 'node:dgram';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const MANIFEST = /^qijian-core-([0-9a-f]{12})\.json$/;
-const FILE = /^(qijian-core-[0-9a-f]{12}\.json|qijian-core-[1-9][0-9]{0,9}\.jar)$/;
+const APK_MANIFEST = 'qijian-update.json';
+const FILE = /^(qijian-core-[0-9a-f]{12}\.json|qijian-core-[1-9][0-9]{0,9}\.jar|qijian-update\.json|qijian-[1-9][0-9]{0,9}\.apk)$/;
+const TYPES = { json: 'application/json', jar: 'application/java-archive', apk: 'application/vnd.android.package-archive' };
 const MAX_JAR = 32 * 1024 * 1024;
+const MAX_APK = 256 * 1024 * 1024;
 const FINDER_PORT = 8840;
 
 export class Mirror {
-  #running = null;
+  #running = new Map();
   #started = -Infinity;
   #etag = null;
   status = { lastSync: null, error: null };
+  apkStatus = { lastSync: null, error: null };
 
-  constructor({ dir, repo, key, api = 'https://api.github.com' }) {
+  constructor({ dir, repo, key, api = 'https://api.github.com', site = 'https://github.com' }) {
     this.dir = dir;
+    this.releases = `${site}/${repo}/releases`;
     this.url = `${api}/repos/${repo}/releases/tags/qijian-core`;
     this.key = createPublicKey({ key: Buffer.from(key, 'hex'), format: 'der', type: 'spki' });
   }
@@ -45,17 +52,43 @@ export class Mirror {
     return found;
   }
 
-  /** One sync at a time; later callers join the one that is running. */
-  sync() {
-    this.#started = performance.now();
-    return this.#running ??= this.#sync()
-      .then(() => { this.status = { lastSync: new Date().toISOString(), error: null }; })
-      .catch(error => { this.status = { ...this.status, error: String(error?.message ?? error) }; })
-      .finally(() => { this.#running = null; });
+  /** Nobody signed this text. The phone only installs an APK that is signed like the app it has, so here it only has to be complete. */
+  openApk(text) {
+    const { schema, tag, versionCode, size, sha256 } = JSON.parse(text);
+    if (schema !== 1 || !/^v[0-9]{1,9}(\.[0-9]{1,9}){2}$/.test(tag) || !/^[0-9a-f]{64}$/.test(sha256) ||
+      !(Number.isInteger(versionCode) && versionCode > 0) || !(Number.isInteger(size) && size > 0 && size <= MAX_APK)) throw new Error('bad APK manifest');
+    return { text, tag, versionCode, size, sha256, file: `qijian-${versionCode}.apk` };
   }
 
-  async #get(url, headers = {}) {
-    const response = await fetch(url, { headers: { 'User-Agent': 'qijian-mirror', ...headers }, signal: AbortSignal.timeout(60_000) });
+  /** The APK phones can get right now, or null. */
+  async apk() {
+    try {
+      const apk = this.openApk(await readFile(join(this.dir, APK_MANIFEST), 'utf8'));
+      return (await stat(join(this.dir, apk.file))).size === apk.size ? apk : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /** The APK is large, so it goes its own way and never holds up a game core. */
+  sync() {
+    this.#started = performance.now();
+    return Promise.all([this.#once(this.status, () => this.#syncCores()), this.#once(this.apkStatus, () => this.#syncApk())]);
+  }
+
+  /** One sync of each kind at a time; later callers join the one that is running. */
+  #once(status, work) {
+    if (!this.#running.has(status)) {
+      this.#running.set(status, work()
+        .then(() => Object.assign(status, { lastSync: new Date().toISOString(), error: null }))
+        .catch(error => Object.assign(status, { error: String(error?.message ?? error) }))
+        .finally(() => this.#running.delete(status)));
+    }
+    return this.#running.get(status);
+  }
+
+  async #get(url, { headers = {}, timeout = 60_000 } = {}) {
+    const response = await fetch(url, { headers: { 'User-Agent': 'qijian-mirror', ...headers }, signal: AbortSignal.timeout(timeout) });
     if (!response.ok && response.status !== 304 && response.status !== 404) throw new Error(`${response.status} from ${new URL(url).host}`);
     return response;
   }
@@ -66,9 +99,9 @@ export class Mirror {
     await rename(partial, join(this.dir, name));
   }
 
-  async #sync() {
+  async #syncCores() {
     await mkdir(this.dir, { recursive: true });
-    const listing = await this.#get(this.url, { Accept: 'application/vnd.github+json', ...(this.#etag && { 'If-None-Match': this.#etag }) });
+    const listing = await this.#get(this.url, { headers: { Accept: 'application/vnd.github+json', ...(this.#etag && { 'If-None-Match': this.#etag }) } });
     // Nothing changed, or nothing has been published yet.
     if (listing.status !== 200) return;
     const assets = new Map((await listing.json()).assets.map(asset => [asset.name, asset.browser_download_url]));
@@ -92,6 +125,41 @@ export class Mirror {
     this.#etag = listing.headers.get('etag');
   }
 
+  async #syncApk() {
+    await mkdir(this.dir, { recursive: true });
+    const listing = await this.#get(`${this.releases}/latest/download/${APK_MANIFEST}`);
+    if (listing.status !== 200) return;
+    const apk = this.openApk(await listing.text());
+    if ((await this.apk())?.text !== apk.text) {
+      // The manifest names the APK, so the APK has to be there first.
+      await this.#download(`${this.releases}/download/${apk.tag}/qijian-release.apk`, apk);
+      await this.#store(APK_MANIFEST, apk.text);
+    }
+    for (const name of await readdir(this.dir)) if (name.endsWith('.apk') && name !== apk.file) await rm(join(this.dir, name));
+  }
+
+  async #download(url, { tag, file, size, sha256 }) {
+    const partial = join(this.dir, `${file}.partial`);
+    try {
+      const response = await this.#get(url, { timeout: 20 * 60_000 });
+      if (response.status !== 200) throw new Error(`the APK of ${tag} is not published`);
+      const digest = createHash('sha256');
+      let bytes = 0;
+      await pipeline(Readable.fromWeb(response.body), async function* (chunks) {
+        for await (const chunk of chunks) {
+          bytes += chunk.length;
+          if (bytes > size) throw new Error(`the APK of ${tag} is damaged`);
+          digest.update(chunk);
+          yield chunk;
+        }
+      }, createWriteStream(partial));
+      if (bytes !== size || digest.digest('hex') !== sha256) throw new Error(`the APK of ${tag} is damaged`);
+      await rename(partial, join(this.dir, file));
+    } finally {
+      await rm(partial, { force: true });
+    }
+  }
+
   async handle(request, response) {
     const send = (code, type, body) => response.writeHead(code, { 'Content-Type': type, 'Content-Length': Buffer.byteLength(body), 'Cache-Control': 'no-store' })
       .end(request.method === 'HEAD' ? undefined : body);
@@ -99,15 +167,17 @@ export class Mirror {
     const name = request.url.split('?')[0].slice(1);
     if (name === 'api/health') {
       const cores = (await this.cores()).map(({ host, versionName, versionCode }) => ({ host, versionName, versionCode }));
-      return send(200, 'application/json', JSON.stringify({ ok: !this.status.error, ...this.status, cores }));
+      const { tag = null, versionCode = null } = await this.apk() ?? {};
+      return send(200, 'application/json', JSON.stringify({
+        ok: !this.status.error && !this.apkStatus.error, ...this.status, cores, apk: { tag, versionCode, ...this.apkStatus } }));
     }
     if (!FILE.test(name)) return send(404, 'text/plain', '');
     // A phone is asking, so look for something newer soon rather than at the next round.
-    if (MANIFEST.test(name) && performance.now() - this.#started > 60_000) this.sync();
+    if (name.endsWith('.json') && performance.now() - this.#started > 60_000) this.sync();
     const path = join(this.dir, name);
     const info = await stat(path).catch(() => null);
     if (!info?.isFile()) return send(404, 'text/plain', '');
-    response.writeHead(200, { 'Content-Type': name.endsWith('.json') ? 'application/json' : 'application/java-archive', 'Content-Length': info.size, 'Cache-Control': 'no-store' });
+    response.writeHead(200, { 'Content-Type': TYPES[name.split('.').pop()], 'Content-Length': info.size, 'Cache-Control': 'no-store' });
     if (request.method === 'HEAD') return response.end();
     createReadStream(path).on('error', () => response.destroy()).pipe(response);
   }

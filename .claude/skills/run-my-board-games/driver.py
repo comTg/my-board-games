@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import ExitStack
+import json
 import os
 from pathlib import Path
 import re
@@ -520,6 +521,58 @@ def smoke(a):
     a.click_scrolled("联机诊断")
     a.wait_text("请返回游戏页，在「中继设置」中配置地址。")
     print("通过：Android 游戏首页、详情、好友和邀请空状态；默认无中继，非 HTTPS 地址被拒绝。")
+
+
+def release(a, core):
+    """A shell as it is published, with its own game core or with a signed one stored the way a phone would store it."""
+    def pid():
+        return a.adb("shell", f"pidof {APP} || true").strip()
+
+    expected = "built in"
+    if core is not None:
+        manifest = next(core.glob("qijian-core-*.json"))
+        version = json.loads(json.loads(manifest.read_text(encoding="utf-8"))["release"])
+        code, expected = version["versionCode"], "downloaded"
+        a.adb("root")
+        poll("模拟器的 root 权限", lambda: root(a), 30)
+        cores = f"/data/data/{APP}/files/cores"
+        folder = f"{cores}/{code}"
+        a.adb("shell", "am", "force-stop", APP)
+        a.adb("shell", "mkdir", "-p", folder)
+        a.adb("push", core / f"qijian-core-{code}.jar", f"{folder}/core.jar")
+        a.adb("push", manifest, f"{folder}/release.json")
+        owner = a.adb("shell", "stat", "-c", "%u:%g", f"/data/data/{APP}").decode("ascii").strip()
+        a.adb("shell", "chown", "-R", owner, cores)
+        a.adb("shell", "chmod", "444", f"{folder}/core.jar")  # Android 14+ refuses to run writable code.
+        a.adb("shell", "restorecon", "-RF", cores)
+        a.adb("logcat", "-c")
+        a.start()
+        a.wait_text("进入棋桌", 90)
+    log = a.adb("logcat", "-d", "-s", "QijianCore:*").decode("utf-8", errors="replace")
+    running = re.findall(r"Game core (\S+), (built in|downloaded)", log)
+    if not running or running[-1][1] != expected or (core is not None and running[-1][0] != version["versionName"]):
+        raise DriverError(f"运行的不是要检查的核心包：{running}\n{log[-3000:]}")
+    process, stuck = pid(), None
+    try:
+        smoke(a)
+    except DriverError as error:
+        stuck = error
+    if not process or pid() != process:
+        crash = render(a.adb("logcat", "-d", "-b", "crash"))[-5000:]
+        raise DriverError(f"应用中途退出过\n{crash}")
+    if stuck:
+        raise stuck
+    if core is not None:
+        a.adb("shell", "input", "keyevent", "KEYCODE_HOME")
+        poll("核心包通过试用", lambda: json.loads(a.adb("shell", "cat", f"{cores}/state.json"))["good"] == code, 15)
+    print(f"通过：核心包 {running[-1][0]}（{'随 APK 安装' if core is None else '单独下载'}）能启动并走完界面冒烟。")
+
+
+def root(device):
+    try:
+        return device.adb("shell", "id", "-u", timeout=5).strip() == b"0"
+    except DriverError:
+        return False  # adbd is restarting.
 
 
 def configure_relay(device, address, *, screenshot=None):
@@ -1292,30 +1345,37 @@ def quoridor_online(a, b):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode", choices=("smoke", "relay", "relay-resume", "play", "games", "solo", "games-new", "solo-new",
-                                         "friends", "solo-quoridor", "quoridor"),
-                        help="界面冒烟 / 旧中继回归 / 前台重连回归 / 棋类联调或离线验收 / 三设备配对联调")
+                                         "friends", "solo-quoridor", "quoridor", "release"),
+                        help="界面冒烟 / 旧中继回归 / 前台重连回归 / 棋类联调或离线验收 / 三设备配对联调 / 检查已打好的发布包")
+    parser.add_argument("--apk", type=Path, help="release：已签名、含 x86_64 的发布版 APK")
+    parser.add_argument("--core", type=Path, help="release：可选，放着已签名核心包（.jar 和 .json）的目录")
     parser.add_argument("--port-start", type=int, default=5554, help="并行验收时从不同的偶数 ADB 控制台端口开始挑选")
     args = parser.parse_args()
     if args.port_start not in range(5554, 5681, 2):
         parser.error("--port-start 需要 5554–5680 之间的偶数")
+    if (args.mode == "release") != (args.apk is not None) or (args.core and args.mode != "release"):
+        parser.error("--apk 和 --core 只用于 release，且 release 必须指定 --apk")
     offline = args.mode in ("solo", "solo-new", "solo-quoridor")
     address = os.environ.get("QIJIAN_TEST_RELAY", "")
-    if not offline and args.mode != "smoke" and not re.fullmatch(
+    if not offline and args.mode not in ("smoke", "release") and not re.fullmatch(
             r"https://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?/?", address):
         parser.error("联机测试需用 QIJIAN_TEST_RELAY 指定可用的 HTTPS 中继根地址")
     out = Path(tempfile.mkdtemp(prefix="my-board-games-run-"))
     print(f"结果目录：{out.as_posix()}", flush=True)
     try:
         sdk = Sdk(args.port_start)
-        sdk.build()
+        if args.apk is None:
+            sdk.build()
         with ExitStack() as stack:
             # Use the exact same staged build even if Gradle later cleans its outputs.
             stage = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="mbg-apk-")))
-            apk = Path(shutil.copyfile(APK, stage / "test.apk"))
+            apk = Path(shutil.copyfile(args.apk or APK, stage / "test.apk"))
             a = Device(sdk, "a", out)
             a.launch(stack, apk, offline=offline)
             if args.mode == "smoke":
                 smoke(a)
+            elif args.mode == "release":
+                release(a, args.core)
             elif offline:
                 {"solo": solo, "solo-new": solo_new, "solo-quoridor": quoridor_solo}[args.mode](a)
             elif args.mode == "friends":

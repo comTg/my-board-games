@@ -689,11 +689,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         val kind = if (game == BoardGame.GOMOKU) "invite" else "game_invite"
         request(peer, gamePacket(kind, current.id, game)) { reply ->
             if (offer !== current || current.status != QijianInviteStatus.SENDING) return@request
-            current.status = when (reply?.optString("status")) {
-                "ok" -> QijianInviteStatus.WAITING
-                "busy" -> QijianInviteStatus.BUSY
-                else -> QijianInviteStatus.FAILED
-            }
+            current.status = QijianInviteStatus.answered(reply?.optString("status"), friends.reachable(peer))
         }
     }
 

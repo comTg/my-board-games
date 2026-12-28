@@ -2,7 +2,20 @@ package org.boardgames.prototype
 
 internal enum class QijianPage { GAMES, DETAIL, AI_SETUP, FRIENDS, PAIR, PAIR_CONFIRM, FRIEND_DETAIL, CHOOSE_FRIEND, INVITES, INVITE, JOIN, MATCH, RELAY }
 internal enum class QijianInviteType { DIRECT, ROOM }
-internal enum class QijianInviteStatus { SENDING, WAITING, INCOMING, OPENING, STARTED, CANCELLED, DECLINED, EXPIRED, FAILED, BUSY }
+internal enum class QijianInviteStatus {
+    SENDING, WAITING, INCOMING, OPENING, STARTED, CANCELLED, DECLINED, EXPIRED, FAILED, BUSY, OUTDATED;
+
+    companion object {
+        /** What the answer to an invitation means. Null if there was none. */
+        fun answered(status: String?, reachable: Boolean) = when (status) {
+            "ok" -> WAITING
+            "busy" -> BUSY
+            // A friend who still knows us but not this game runs an older build. Otherwise we are no longer paired.
+            "invalid" -> if (reachable) OUTDATED else FAILED
+            else -> FAILED
+        }
+    }
+}
 internal enum class QijianResult { WIN, LOSS, DRAW }
 internal enum class QijianConnection {
     LOCAL, ONLINE, RECONNECTING, LOST;

@@ -25,7 +25,6 @@ internal class CoreHost(private val app: Application) {
     /** Version of a newer core that waits for the next start. */
     var ready by mutableStateOf<String?>(null)
         private set
-    private var settled = false
 
     init {
         var started: Pair<CoreRelease, QijianCore>? = null
@@ -41,7 +40,7 @@ internal class CoreHost(private val app: Application) {
             }
         }
         release = started?.first
-        core = started?.second ?: load(builtin())
+        core = started?.second ?: loadBuiltin()
         Log.i(TAG, "Game core $versionName, ${if (release == null) "built in" else "downloaded"}")
     }
 
@@ -53,6 +52,18 @@ internal class CoreHost(private val app: Application) {
     // Android 7 insists on a folder for compiled code; later versions ignore it.
     private fun load(jar: File) = DexClassLoader(jar.path, jar.parent, null, app.classLoader)
         .loadClass(QijianCore.ENTRY).getConstructor(Application::class.java).newInstance(app) as QijianCore
+
+    /** A copy that is damaged, by a full disk or an empty battery, must not keep the app from ever opening again. */
+    private fun loadBuiltin(): QijianCore {
+        val jar = builtin()
+        return try {
+            load(jar)
+        } catch (failure: Throwable) {
+            Log.w(TAG, "Unpacking the built-in game core again", failure)
+            if (!jar.delete()) throw failure
+            load(builtin())
+        }
+    }
 
     /** The copy is named after this installation of the APK, because a newer shell must never meet an older core. */
     private fun builtin(): File {
@@ -66,25 +77,18 @@ internal class CoreHost(private val app: Application) {
         return jar
     }
 
-    fun shown() {
-        if (!settled) release?.let { shelf.starting(it.versionCode) }
-    }
+    /** From here until [hidden], a process that dies counts against the core. */
+    fun shown() { release?.let { shelf.starting(it.versionCode) } }
 
-    fun hidden() {
-        if (!settled) shelf.left()
-    }
+    fun hidden() = shelf.left()
 
-    fun settle() {
-        if (settled) return
-        settled = true
-        release?.let { shelf.settled(it.versionCode) }
-    }
+    fun settle() { release?.let { shelf.settled(it.versionCode) } }
 
     /**
      * Blocking. Installs what the source has if it is newer; null if there is nothing new for this shell.
      * Throws [UnusableCore] if the source could be reached but did not deliver.
      */
-    fun fetch(source: CoreSource, checkCancelled: () -> Unit): CoreRelease? {
+    fun fetch(source: UpdateSource, checkCancelled: () -> Unit): CoreRelease? {
         val envelope = source.get(verifier.manifest) { it.readText(MAX_ENVELOPE_BYTES) } ?: return null
         try {
             val latest = verifier.open(envelope)

@@ -8,15 +8,15 @@ plugins {
 }
 
 /**
- * Identifies everything a core is compiled against: the :host module and the compiler versions above.
+ * Identifies everything a core relies on: the :host module, the Rust library behind it and the compiler versions above.
  * A shell only runs cores that carry its own id, so an incompatible pair can never meet.
  */
 extra["coreHostId"] = MessageDigest.getInstance("SHA-256").run {
     fun add(name: String, text: String) = update("$name\n${text.replace("\r\n", "\n")}\n".toByteArray())
     add("plugins", file("build.gradle.kts").readLines().filter { it.startsWith("    id(") }.joinToString("\n"))
-    val host = file("host")
-    (host.resolve("src/main").walk().filter { it.isFile } + host.resolve("build.gradle.kts"))
-        .map { it.relativeTo(host).invariantSeparatorsPath to it }.sortedBy { it.first }
+    listOf("host/src/main", "host/build.gradle.kts", "native/src", "native/Cargo.toml", "native/Cargo.lock")
+        .flatMap { file(it).walk().filter(File::isFile) }
+        .map { it.relativeTo(rootDir).invariantSeparatorsPath to it }.sortedBy { it.first }
         .forEach { (name, part) -> add(name, part.readText()) }
     digest().joinToString("") { "%02x".format(it) }.take(12)
 }

@@ -12,27 +12,30 @@ import org.json.JSONObject
  * Downloaded game cores and which of them may run. It works on plain files, so every bad ending can be unit-tested.
  *
  * A core is on trial until its screen has settled once. If the process dies before that, the next start goes back to
- * the core before it and never tries this version again. A core that has proven itself gets a few more chances.
+ * the core before it and never tries this version again. A core that has proven itself may still crash later on, so the
+ * proven one before it stays around, and dying on screen three times in a row ends the same way.
  */
 internal class CoreShelf(private val dir: File, private val builtin: Int, private val verifier: CoreVerifier) {
     private data class State(
-        val good: Int = 0, val starting: Int = 0, val failures: Int = 0, val rejected: Set<Int> = emptySet(),
+        val good: Int = 0, val previous: Int = 0, val starting: Int = 0, val failures: Int = 0,
+        val rejected: Set<Int> = emptySet(),
     )
 
     private val stateFile = File(dir, "state.json")
     private var state = try {
         val json = JSONObject(stateFile.readText())
         val rejected = json.getJSONArray("rejected")
-        State(json.getInt("good"), json.getInt("starting"), json.getInt("failures"),
+        State(json.getInt("good"), json.optInt("previous"), json.getInt("starting"), json.getInt("failures"),
             (0 until rejected.length()).mapTo(mutableSetOf(), rejected::getInt))
     } catch (_: Exception) {
         State()
     }
+    private var settled = false
 
     init {
         dir.mkdirs()
         dir.listFiles()?.filter { it.name.startsWith(PARTIAL) }?.forEach { it.deleteRecursively() }
-        // The last process never got its core on screen. Being put in the background is not a failure; see left().
+        // The last process died with its core on screen. Being put in the background is not a failure; see left().
         val last = state.starting
         if (last != 0) {
             save(state.copy(starting = 0, failures = state.failures + 1))
@@ -84,28 +87,32 @@ internal class CoreShelf(private val dir: File, private val builtin: Int, privat
         }
     }
 
-    /** Call before any code of this core runs. */
+    /** Call before any code of this core runs, and whenever it comes back on screen. */
     @Synchronized
     fun starting(version: Int) {
         if (state.starting != version) save(state.copy(starting = version))
     }
 
-    /** The player went elsewhere before the screen settled, which says nothing about the core. */
+    /** The player went elsewhere. That ends a row of failures, unless it was too soon to say anything about the core. */
     @Synchronized
     fun left() {
-        if (state.starting != 0) save(state.copy(starting = 0))
+        if (state.starting != 0) save(state.copy(starting = 0, failures = if (settled) 0 else state.failures))
     }
 
-    /** This core works. The ones before it are no longer needed. */
+    /** This core works, at least up to here. Of the ones before it, only the last proven one is still needed. */
     @Synchronized
     fun settled(version: Int) {
-        save(state.copy(good = version, starting = 0, failures = 0))
-        dir.listFiles()?.filter { (it.name.toIntOrNull() ?: version) < version }?.forEach { it.deleteRecursively() }
+        if (settled) return
+        settled = true
+        if (version != state.good) save(state.copy(good = version, previous = state.good, failures = 0))
+        dir.listFiles()?.filter { (it.name.toIntOrNull() ?: version) < version && it.name != state.previous.toString() }
+            ?.forEach { it.deleteRecursively() }
     }
 
     @Synchronized
     fun reject(version: Int) {
-        save(state.copy(starting = 0, failures = 0, rejected = state.rejected + version))
+        val next = if (version == state.good) state.copy(good = state.previous, previous = 0) else state
+        save(next.copy(starting = 0, failures = 0, rejected = state.rejected + version))
         File(dir, version.toString()).deleteRecursively()
     }
 
@@ -113,8 +120,8 @@ internal class CoreShelf(private val dir: File, private val builtin: Int, privat
         state = next.copy(rejected = next.rejected.filterTo(mutableSetOf()) { it > builtin })
         val partial = File(dir, "$PARTIAL-state")
         partial.outputStream().use {
-            it.write(JSONObject().put("good", state.good).put("starting", state.starting).put("failures", state.failures)
-                .put("rejected", JSONArray(state.rejected)).toString().toByteArray())
+            it.write(JSONObject().put("good", state.good).put("previous", state.previous).put("starting", state.starting)
+                .put("failures", state.failures).put("rejected", JSONArray(state.rejected)).toString().toByteArray())
             // Writing this may be the last thing the process gets to do.
             it.fd.sync()
         }

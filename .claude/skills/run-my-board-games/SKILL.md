@@ -100,6 +100,14 @@ python -I .claude/skills/run-my-board-games/driver.py relay-resume
 
 用 `QIJIAN_TEST_RELAY` 指定的 HTTPS 中继启动一台临时模拟器。先确认首次保存地址后显示「已连接中继」，再进入「联机诊断」并返回，确认仍为「已连接中继」；最后按 Home，等待系统确认 Activity 已停止后重新启动，确认进程未变且再次显示「已连接中继」。此模式不建房，不显示邀请码。读取结果目录里的 `relay-resume-first.png`、`relay-resume-diagnostics.png` 和 `relay-resume-home.png`。
 
+## 发布包启动检查
+
+```bash
+python -I .claude/skills/run-my-board-games/driver.py release --apk <已签名的发布版 APK> [--core <已签名核心包的目录>]
+```
+
+不构建，直接检查打好的包，APK 须含 `x86_64`。不带 `--core` 时检查随 APK 安装的核心包；带上时按手机下载后的样子放进应用目录，确认壳验签后运行的正是它。两种都会走一遍 `smoke` 的界面，并确认应用中途没有退出；带 `--core` 时还确认它通过了试用。发布流程在 Actions 里用的也是这个模式。核心包的签名须与 APK 里的 `qijianCoreKey` 对应，版本号要比 APK 高。
+
 ## Rust 测试
 
 ```bash
