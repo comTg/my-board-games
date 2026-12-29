@@ -12,7 +12,8 @@ import org.w3c.dom.Element
 
 /** Pictures packed with the core as plain vector drawable files, because the core has no Android resource table. */
 internal enum class PixelArt {
-    LOGO, HERO, GOMOKU, REVERSI, TIC, FOUR, XIANGQI, FOOTBALL, QUORIDOR;
+    LOGO, HERO, GOMOKU, REVERSI, TIC, FOUR, XIANGQI, FOOTBALL, QUORIDOR, BOXES, KALAH,
+    RAT, CAT, DOG, WOLF, LEOPARD, TIGER, LION, ELEPHANT;
 
     val image: ImageVector by lazy {
         val path = "/art/${name.lowercase()}.xml"

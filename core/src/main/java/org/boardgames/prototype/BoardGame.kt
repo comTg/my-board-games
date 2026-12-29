@@ -7,12 +7,19 @@ internal enum class BoardGame(val wireId: String, val title: String, val width: 
     CONNECT_FOUR("connect-four", "四子棋", 7, 6, 42),
     XIANGQI("xiangqi", "中国象棋", 9, 10, 512),
     FOOTBALL("instruction-football", "指令足球", 7, 5, 48),
-    QUORIDOR("quoridor", "步步为营", 9, 9, QuoridorRules.MOVE_LIMIT);
+    QUORIDOR("quoridor", "步步为营", 9, 9, QuoridorRules.MOVE_LIMIT),
+    JUNGLE("jungle", "斗兽棋", JungleRules.WIDTH, JungleRules.HEIGHT, JungleRules.MOVE_LIMIT),
+    BOXES("boxes", "点格棋", BoxesRules.DOTS, BoxesRules.DOTS, BoxesRules.EDGES),
+    KALAH("kalah", "播棋", 7, 2, KalahRules.MOVE_LIMIT);
 
     val size get() = width // Legacy square-board callers.
     val cells get() = width * height
 
-    fun destination(move: Int) = if (this == XIANGQI) XiangqiRules.to(move) else move
+    fun destination(move: Int) = when (this) {
+        XIANGQI -> XiangqiRules.to(move)
+        JUNGLE -> JungleRules.to(move)
+        else -> move
+    }
 
     companion object {
         fun fromWire(id: String): BoardGame? = entries.firstOrNull { it.wireId == id }

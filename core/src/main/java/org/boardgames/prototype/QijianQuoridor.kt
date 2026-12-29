@@ -67,12 +67,11 @@ private fun isDetour(from: Int, to: Int) = abs(from / Cells - to / Cells) == 1 &
 internal fun QuoridorMatchPage(
     state: QijianState,
     match: QijianMatch,
-    view: QuoridorView,
+    position: QuoridorPosition,
     dispatch: (QijianAction) -> Unit,
     navigate: (QijianPage) -> Unit,
     resign: () -> Unit,
 ) {
-    val position = view.position
     val result = match.result
     val difficulty = match.aiDifficulty
     val busy = difficulty == null && state.busy
@@ -174,7 +173,7 @@ internal fun QuoridorMatchPage(
     }
 
     QuoridorTable(
-        board = position.board, walls = position.walls, last = match.last, lastFrom = view.lastFrom,
+        board = position.board, walls = position.walls, last = match.last, lastFrom = match.quoridorLastFrom,
         flipped = flipped, legalSteps = legalSteps, build = canSelect && build, vertical = vertical,
         activeDraft = activeDraft, error = error, enabled = canSelect, side = match.myStone,
     ) { select(it, build, vertical) }
@@ -203,7 +202,7 @@ internal fun QuoridorMatchPage(
     }
     match.last?.let { last ->
         val label = if (QuoridorRules.isWall(last)) wallLabel(last)
-            else "${view.lastFrom?.let { "${coord(it)} → " }.orEmpty()}${coord(last)}"
+            else "${match.quoridorLastFrom?.let { "${coord(it)} → " }.orEmpty()}${coord(last)}"
         Text("最近一手 $label", color = Q.muted, style = QType.caption)
     }
     when {

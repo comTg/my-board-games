@@ -93,5 +93,14 @@ internal fun QGameSprite(game: BoardGame, modifier: Modifier = Modifier) {
         BoardGame.XIANGQI -> PixelArt.XIANGQI
         BoardGame.FOOTBALL -> PixelArt.FOOTBALL
         BoardGame.QUORIDOR -> PixelArt.QUORIDOR
+        BoardGame.JUNGLE -> PixelArt.TIGER
+        BoardGame.BOXES -> PixelArt.BOXES
+        BoardGame.KALAH -> PixelArt.KALAH
     }, modifier)
 }
+
+private val jungleAnimals = listOf(PixelArt.RAT, PixelArt.CAT, PixelArt.DOG, PixelArt.WOLF,
+    PixelArt.LEOPARD, PixelArt.TIGER, PixelArt.LION, PixelArt.ELEPHANT)
+
+@Composable
+internal fun JungleSprite(rank: Int, modifier: Modifier = Modifier) = QPixelArt(jungleAnimals[rank - 1], modifier)

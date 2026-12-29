@@ -57,6 +57,7 @@ internal fun BoardGame.sideName(stone: Int) = when (this) {
     BoardGame.XIANGQI -> if (stone == 1) "红" else "黑"
     BoardGame.FOOTBALL -> if (stone == 1) "先开球" else "后开球"
     BoardGame.QUORIDOR -> if (stone == 1) "圆棋" else "方棋"
+    BoardGame.JUNGLE, BoardGame.BOXES, BoardGame.KALAH -> if (stone == 1) "红" else "蓝"
     else -> if (stone == 1) "黑" else "白"
 }
 
@@ -87,10 +88,6 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
         FootballMatchPage(state, match, dispatch, navigate, resign)
         return
     }
-    if (match.game == BoardGame.QUORIDOR) {
-        match.quoridor?.let { QuoridorMatchPage(state, match, it, dispatch, navigate, resign) }
-        return
-    }
     val result = match.result
     val playable = match.connection.playable
     val lost = match.connection == QijianConnection.LOST
@@ -99,6 +96,12 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
     val game = match.game
     val candidate = match.candidate
     val last = match.last
+    val verb = when (game) {
+        BoardGame.JUNGLE -> "移动"
+        BoardGame.BOXES -> "画线"
+        BoardGame.KALAH -> "播种"
+        else -> "落子"
+    }
     val title = when (result) {
         QijianResult.WIN -> "你赢了"
         QijianResult.LOSS -> if (difficulty != null) "AI 赢了" else "对手赢了"
@@ -106,9 +109,10 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
         null -> when {
             lost -> "暂时无法连接"
             !playable -> "正在重新连接"
-            match.turn == match.myStone -> "轮到你落子"
+            match.pending -> "等待确认…"
+            match.turn == match.myStone -> "轮到你$verb"
             difficulty != null -> "AI 正在思考"
-            else -> "轮到对手落子"
+            else -> "轮到对手$verb"
         }
     }
     val status = when {
@@ -118,7 +122,7 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
         !playable -> "重连中"
         else -> "已连接"
     }
-    if (result == null) {
+    if (result == null && match.rules !is QuoridorPosition) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Seat(1, match, Modifier.weight(1f))
@@ -129,10 +133,27 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(if (playable) Q.gold else Q.ochre))
             Text(title, Modifier.weight(1f).semantics { heading() }, color = Q.ink, style = QType.headline)
+            if (match.rules != null) Text("第 ${match.moveCount} 手", color = Q.muted, style = QType.caption)
             QTag(status, warm = !playable, quiet = playable, dot = difficulty == null)
         }
     }
     val canSelect = match.canSelect() && !busy
+    if (match.rules != null) {
+        val select: (Int?) -> Unit = { dispatch(QijianAction.Select(it, confirmIfSelected = true)) }
+        when (val rules = match.rules) {
+            is JunglePosition -> JungleTable(match, rules, canSelect, select)
+            is BoxesPosition -> BoxesTable(match, rules, canSelect, select)
+            is KalahPosition -> KalahTable(match, rules, canSelect, select)
+            is QuoridorPosition -> {
+                QuoridorMatchPage(state, match, rules, dispatch, navigate, resign)
+                return
+            }
+        }
+        if (result != null) ResultCard(match, title)
+        else if (!playable) QMeta("棋盘保留最后一次确认的局面，断线不计胜负。")
+        MatchActions(state, match, canSelect, verb, dispatch, navigate, resign)
+        return
+    }
     val chess = game == BoardGame.XIANGQI
     val columnDrop = game == BoardGame.CONNECT_FOUR
     // Focus and the first half of an Xiangqi move are local; a complete candidate is model state.
@@ -195,6 +216,30 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
             }
         }
     }
+    MatchActions(state, match, canSelect, verb, dispatch, navigate, resign)
+    if (canSelect) {
+        DirectionControls(match, cursor, moveAt(cursor) != null) { index ->
+            if (chess) cursor = index else selectAt(index)
+        }
+        if (chess) {
+            val ownPiece = XiangqiRules.side(match.board[cursor]) == match.myStone
+            QButton(if (ownPiece) "选择棋子 ${game.coordinate(cursor)}" else "选择目标 ${game.coordinate(cursor)}",
+                Modifier.fillMaxWidth(), QTone.OUTLINE, enabled = ownPiece || moveAt(cursor) != null) { selectAt(cursor) }
+        }
+    }
+}
+
+@Composable
+private fun MatchActions(
+    state: QijianState, match: QijianMatch, canSelect: Boolean, verb: String,
+    dispatch: (QijianAction) -> Unit, navigate: (QijianPage) -> Unit, resign: () -> Unit,
+) {
+    val game = match.game
+    val candidate = match.candidate
+    val result = match.result
+    val difficulty = match.aiDifficulty
+    val busy = difficulty == null && state.busy
+    val lost = match.connection == QijianConnection.LOST
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         when {
             result != null -> {
@@ -210,8 +255,9 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
                 QButton("认输", Modifier.weight(1f), QTone.GHOST, enabled = match.canResign() && !busy, icon = "flag", onClick = resign)
                 val confirm = when {
                     match.pending -> "正在确认…"
+                    match.rules != null -> "确认$verb"
                     candidate != null -> "确认 ${game.moveLabel(candidate)}"
-                    chess -> "确认走棋"
+                    game == BoardGame.XIANGQI -> "确认走棋"
                     else -> "确认落子"
                 }
                 QButton(confirm, Modifier.weight(1.65f), enabled = canSelect && candidate != null && candidate in match.legalMoves) {
@@ -228,16 +274,6 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
     state.invitation?.takeIf { result != null && it.status == QijianInviteStatus.INCOMING }?.let { invite ->
         QButton("收到${invite.game.title}邀请", Modifier.fillMaxWidth(), QTone.SECONDARY, icon = "mail") {
             navigate(QijianPage.INVITE)
-        }
-    }
-    if (canSelect) {
-        DirectionControls(match, cursor, moveAt(cursor) != null) { index ->
-            if (chess) cursor = index else selectAt(index)
-        }
-        if (chess) {
-            val ownPiece = XiangqiRules.side(match.board[cursor]) == match.myStone
-            QButton(if (ownPiece) "选择棋子 ${game.coordinate(cursor)}" else "选择目标 ${game.coordinate(cursor)}",
-                Modifier.fillMaxWidth(), QTone.OUTLINE, enabled = ownPiece || moveAt(cursor) != null) { selectAt(cursor) }
         }
     }
 }
@@ -259,9 +295,14 @@ private fun Seat(stone: Int, match: QijianMatch, modifier: Modifier) {
             val name = if (self) "你" else if (match.aiDifficulty != null) "AI" else "对手"
             Text("$name · ${match.game.seatName(stone)}", color = Q.ink,
                 fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
-            val caption = if (match.game == BoardGame.REVERSI) {
-                "${match.board.count { it == stone }} 子${if (active) " · 当前回合" else ""}"
-            } else if (active) "当前回合" else if (match.result == null) "等待中" else null
+            val caption = when (val rules = match.rules) {
+                is JunglePosition -> "${rules.board.count { JungleRules.side(it) == stone }} 子"
+                is BoxesPosition -> "${rules.cells.count { it == stone }} 格"
+                is KalahPosition -> "仓内 ${rules.board[KalahRules.store(stone)]} 粒"
+                else -> if (match.game == BoardGame.REVERSI) {
+                    "${match.board.count { it == stone }} 子${if (active) " · 当前回合" else ""}"
+                } else if (active) "当前回合" else if (match.result == null) "等待中" else null
+            }
             if (caption != null) Text(caption, color = Q.muted, fontSize = 11.sp, lineHeight = 15.sp)
         }
     }
@@ -407,7 +448,7 @@ private fun MatchBoard(
             BoardGame.CONNECT_FOUR -> "七乘六棋盘"
             BoardGame.XIANGQI -> "九乘十棋盘"
             BoardGame.FOOTBALL -> "七列五行球场"
-            BoardGame.QUORIDOR -> "九乘九棋盘"
+            else -> error("$game uses a dedicated board")
         })
         append("，共 ${match.moveCount} 手")
         match.last?.let { append("，最近一手 ${game.moveLabel(it)}") }
@@ -585,7 +626,10 @@ internal fun DrawScope.qDrawXiangqi(at: Offset, radius: Float, piece: Int, paint
 }
 
 internal fun DrawScope.qDrawMark(game: BoardGame, at: Offset, radius: Float, stone: Int) {
-    if (game == BoardGame.CONNECT_FOUR) {
+    if (game == BoardGame.JUNGLE || game == BoardGame.BOXES || game == BoardGame.KALAH) {
+        if (stone == 1) drawPixelDisc(at, radius, Color(0xFF922F40), Color(0xFFE46961), Color(0xFFFFB692))
+        else drawPixelDisc(at, radius, Color(0xFF324585), Color(0xFF5889E2), Color(0xFF9BCCFF))
+    } else if (game == BoardGame.CONNECT_FOUR) {
         val edge = if (stone == 1) Color(0xFFB8394E) else Color(0xFFC98A2B)
         val bright = if (stone == 1) Color(0xFFFFA7B4) else Color(0xFFFFEEB0)
         val base = if (stone == 1) Color(0xFFF26B7E) else Color(0xFFF7C348)

@@ -20,6 +20,9 @@ internal enum class AiDifficulty(val title: String) {
             BoardGame.XIANGQI -> "会判断吃子、应将和眼前的交换。"
             BoardGame.FOOTBALL -> "会防你眼前的射门，也会抢门前两列。"
             BoardGame.QUORIDOR -> "会比较双方的最短路，也会阻止眼前的到线机会。"
+            BoardGame.JUNGLE -> "会吃子、守穴，也会抓住一步夺穴的机会。"
+            BoardGame.BOXES -> "有格就收，尽量不给你留下第三条边。"
+            BoardGame.KALAH -> "优先收子、进仓，争取再播一次。"
         }
         HARD -> when (game) {
             BoardGame.GOMOKU -> "会算连续冲四，也会尝试提前拆掉你的杀法。"
@@ -29,6 +32,9 @@ internal enum class AiDifficulty(val title: String) {
             BoardGame.XIANGQI -> "会多算几步，并继续检查吃子和应将后的变化。"
             BoardGame.FOOTBALL -> "会算两回合的球路，尽量不给你留空门。"
             BoardGame.QUORIDOR -> "会往后多算几手，预判你怎样绕路或反封。"
+            BoardGame.JUNGLE -> "会预判反吃和陷阱，寻找争夺兽穴的路线。"
+            BoardGame.BOXES -> "会算连锁围格，有时主动让格来争取下一条长链。"
+            BoardGame.KALAH -> "会算连续播种和反收，提前判断清盘时机。"
         }
     }
 }
@@ -47,8 +53,7 @@ internal object BoardAi {
     ): Int? {
         checkCancelled()
         if (position.winner != null) return null
-        position.quoridor?.let { return QuoridorAi.choose(it, difficulty, random, checkCancelled) }
-        if (difficulty == AiDifficulty.EASY) {
+        if (difficulty == AiDifficulty.EASY && position.rules == null) {
             val moves = if (position.game == BoardGame.GOMOKU) gomokuCandidates(position) else position.legalMoves
             return moves.randomOrNull(random)
         }
@@ -60,7 +65,10 @@ internal object BoardAi {
             BoardGame.CONNECT_FOUR -> ConnectFourAi.chooseMove(position, hard, checkCancelled)
             BoardGame.XIANGQI -> XiangqiAi.chooseMove(position, hard, checkCancelled)
             BoardGame.FOOTBALL -> null
-            BoardGame.QUORIDOR -> error("Quoridor requires its rule state")
+            BoardGame.QUORIDOR -> QuoridorAi.choose(checkNotNull(position.quoridor), difficulty, random, checkCancelled)
+            BoardGame.JUNGLE -> JungleAi.choose(checkNotNull(position.jungle), difficulty, random, checkCancelled)
+            BoardGame.BOXES -> BoxesAi.choose(checkNotNull(position.boxes), difficulty, random, checkCancelled)
+            BoardGame.KALAH -> KalahAi.choose(checkNotNull(position.kalah), difficulty, random, checkCancelled)
         }
     }
 

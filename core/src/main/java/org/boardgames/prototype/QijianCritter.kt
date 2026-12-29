@@ -27,6 +27,9 @@ internal fun BoardGame.critter() = when (this) {
     BoardGame.XIANGQI -> QCritter.FOX
     BoardGame.FOOTBALL -> QCritter.FROG
     BoardGame.QUORIDOR -> QCritter.PIG
+    BoardGame.JUNGLE -> QCritter.CAT
+    BoardGame.BOXES -> QCritter.BEAR
+    BoardGame.KALAH -> QCritter.BUNNY
 }
 
 internal val CritterInk = Color(0xFF3A2E28)

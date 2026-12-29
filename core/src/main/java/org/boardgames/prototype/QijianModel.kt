@@ -165,7 +165,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             aiJob?.cancel()
         } else if (next.winner == null && next.turn == AI_STONE) {
             aiJob = viewModelScope.launch {
-                // A Reversi pass may give the AI more than one turn in a row.
+                // Passes, completing boxes and sowing into a store can all keep the same player on turn.
                 while (current.position.winner == null && current.position.turn == AI_STONE) {
                     val before = current.position
                     delay(320)
@@ -1120,18 +1120,22 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 XiangqiEnd.MOVE_LIMIT -> "达到棋局步数上限，判和。"
                 null -> null
             }
-            game == BoardGame.QUORIDOR -> when (quoridor?.end) {
+            rules is QuoridorPosition -> when (rules.end) {
                 QuoridorEnd.GOAL -> "先抵达对面底线。"
                 QuoridorEnd.REPETITION -> "同一局面第三次出现，判和。"
                 QuoridorEnd.MOVE_LIMIT -> "达到 256 手上限，判和。"
                 null -> null
             }
+            rules is JunglePosition -> rules.reason
+            rules is BoxesPosition -> "方格已围完，红方 ${rules.cells.count { it == 1 }} 格，蓝方 ${rules.cells.count { it == 2 }} 格。"
+            rules is KalahPosition -> if (rules.endedByMoveLimit) "达到 ${game.maxMoves} 手上限，判和。"
+                else "清盘后，红仓 ${board[KalahRules.store(1)]} 粒，蓝仓 ${board[KalahRules.store(2)]} 粒。"
             winner == 0 -> "棋盘已下满，双方均未连成五子。"
             else -> "${if (winner == 1) "黑" else "白"}棋连成五子或以上。"
         }
         return QijianMatch(game, board, legalMoves, passed, myStone, turn, moves.lastOrNull(),
             winning, result, connection, candidate, pending, moves.size, reason, difficulty, inCheck,
-            quoridor = quoridor?.let { QuoridorView(it, quoridorLastFrom) })
+            rules = rules, quoridorLastFrom = quoridorLastFrom)
     }
 
     private fun FootballSession.toMatch(

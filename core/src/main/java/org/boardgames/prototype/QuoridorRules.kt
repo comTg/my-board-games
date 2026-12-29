@@ -35,14 +35,14 @@ internal class QuoridorPosition private constructor(
     private val layout: QuoridorLayout,
     val stock: List<Int>,
     private val ply: Int,
-    val turn: Int,
-    val winner: Int? = null,
+    override val turn: Int,
+    override val winner: Int? = null,
     val end: QuoridorEnd? = null,
     private val previous: QuoridorPosition? = null,
     private val knownFirstPath: QuoridorPath? = null,
     private val knownSecondPath: QuoridorPath? = null,
-) {
-    val board: List<Int> by lazy {
+) : TurnPosition {
+    override val board: List<Int> by lazy {
         Collections.unmodifiableList(List(QuoridorRules.CELLS) { cell ->
             when (cell) {
                 first -> 1
@@ -56,7 +56,7 @@ internal class QuoridorPosition private constructor(
     private val firstPath: QuoridorPath by lazy { knownFirstPath ?: checkNotNull(layout.path(first, 1)) }
     private val secondPath: QuoridorPath by lazy { knownSecondPath ?: checkNotNull(layout.path(second, 2)) }
 
-    val legalMoves: Set<Int> by lazy {
+    override val legalMoves: Set<Int> by lazy {
         if (winner != null) emptySet() else Collections.unmodifiableSet(linkedSetOf<Int>().apply {
             visitPawnMoves(turn) { add(it) }
             if (stock[turn - 1] > 0) {
@@ -67,7 +67,7 @@ internal class QuoridorPosition private constructor(
 
     fun wallError(move: Int): String? = checkWall(move).error
 
-    fun play(move: Int): QuoridorPosition? {
+    override fun play(move: Int): QuoridorPosition? {
         if (winner != null) return null
         if (QuoridorRules.isWall(move)) {
             val check = checkWall(move)

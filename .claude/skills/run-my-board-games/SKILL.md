@@ -72,6 +72,15 @@ python -I .claude/skills/run-my-board-games/driver.py quoridor
 - `quoridor`：两台模拟器使用 `QIJIAN_TEST_RELAY` 指定的 HTTPS 中继。经二维码页分享文本配对码后，从详情发好友邀请；如出现「选择好友」，按配对时记录的设备尾号选择。检查后手旋转视角、横竖墙、非法交叉不换手、前后台重连和第 16 手自然结算，再检查一次性游戏邀请码开局。查看 `quoridor-invalid-wall.png` 和 `quoridor-online-a-result.png`、`quoridor-online-b-result.png`。摄像头扫码与多好友另跑 `friends`。
 - 两种模式都要求 APK 含有步步为营；和 `smoke`、`friends` 一起运行可回归像素主题及现有配对流程。并行跑多组模拟器时，可分别传入 `--port-start 5570`、`--port-start 5580` 等不同偶数起点（5554–5680）。这个选项只分开模拟器端口，不隔离同一工作树的 Gradle 构建产物。
 
+## 斗兽棋、点格棋、播棋验收
+
+```bash
+python -I core/src/test/python/classics.py solo
+python -I core/src/test/python/classics.py online
+```
+
+两个入口复用本驱动和临时 AVD。`solo` 在断网下从三款详情分别开三档，简单档打到自然结算，普通／困难验证应手和认输。`online` 需要 `QIJIAN_TEST_RELAY`：双端从详情邀请，验证斗兽棋 21 手夺穴、点格棋连得时前后台重连后 8:8、播棋 34:14 清盘；每局之后还从对应详情创建邀请码房间并加入、认输。按顺序跑完三款可覆盖旧邀请码残留问题。查看结果目录下各棋种的开局和终局截图。脚本按读屏标签定位，不向外部分享邀请码。
+
 ## 环境准备（已在 Windows 验证）
 
 - Python 3.12（驱动只用标准库）、JDK 17（`JAVA_HOME` 指向 JDK 根目录）、Rust 和 `cargo` 在 `PATH`。在 Windows Git Bash 中给批处理工具传 Windows 路径；必要时用 `cygpath -w` 转换。

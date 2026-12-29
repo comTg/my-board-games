@@ -76,9 +76,9 @@ internal val QBoardOchre = Color(0xFF9E462C)
 internal class QBoardColors(val light: Color, val grid: Color, val ink: Color)
 
 internal fun qBoardColors(game: BoardGame) = when (game) {
-    BoardGame.GOMOKU, BoardGame.XIANGQI, BoardGame.QUORIDOR ->
+    BoardGame.GOMOKU, BoardGame.XIANGQI, BoardGame.QUORIDOR, BoardGame.BOXES, BoardGame.KALAH ->
         QBoardColors(Color(0xFFF0D9AC), Color(0xFF8A6748), Color(0xFF61432E))
-    BoardGame.REVERSI, BoardGame.FOOTBALL ->
+    BoardGame.REVERSI, BoardGame.FOOTBALL, BoardGame.JUNGLE ->
         QBoardColors(Color(0xFFBED7AF), Color(0xFF567654), Color(0xFF25442E))
     BoardGame.TIC_TAC_TOE -> QBoardColors(Color(0xFFF7EAD1), Color(0xFF9E805F), Color(0xFF583F2D))
     BoardGame.CONNECT_FOUR -> QBoardColors(Color(0xFFABBCE8), Color(0xFF57699D), Color(0xFF202E53))
@@ -120,6 +120,9 @@ private fun BoardGame.summary() = when (this) {
     BoardGame.XIANGQI -> "九列十行 · 红方先行"
     BoardGame.FOOTBALL -> "七列五行 · 同时出招，先得三球"
     BoardGame.QUORIDOR -> "九行九列 · 走棋或放墙，先到对面就赢"
+    BoardGame.JUNGLE -> "八种动物 · 先闯入对方兽穴获胜"
+    BoardGame.BOXES -> "四十条边 · 围住格子就能再画一笔"
+    BoardGame.KALAH -> "每边六坑 · 播种收子，进仓多者胜"
 }
 
 private fun BoardGame.rules() = when (this) {
@@ -130,6 +133,15 @@ private fun BoardGame.rules() = when (this) {
     BoardGame.XIANGQI -> "红方先行。先选己方棋子，再选目标；被将军时必须应将。不能让将帅在同一列无子相隔。将死或困毙的一方判负。采用休闲裁决：同一局面第三次出现时，单方长将判负，其余判和；满 512 手未决胜也判和，不裁定竞赛长捉。"
     BoardGame.FOOTBALL -> "7 列 × 5 行球场，每人一名球员，双方同时出招后一起揭晓。持球方可带球、护球或射门（须在对方门前两列），防守方可补位、抢断或封堵。结算顺序固定：先同时移动，再判定抢断，最后沿球路判定射门。抢断落空或被护球挡下，下一回合不能抢断。进球后由丢球方开球。先得 3 球获胜；否则第 24 回合结束后比分高者胜，同分为平局。"
     BoardGame.QUORIDOR -> "9 × 9 棋盘，圆棋先走。每回合走棋或放墙，二选一；先到对面底线即胜。棋子沿横竖走一格，隔墙不可通行；贴着对手且中间没墙时可以直跳，身后被墙或棋盘边缘挡住时才可斜绕。每方 10 堵墙，每堵挡住两条相邻通路，不可交叉、重叠或封死任何一方的路线。局面三次重复或满 256 手判和，同手到线优先。"
+    BoardGame.JUNGLE -> "红方先走。横竖走一格，进敌穴、吃光敌子或让对手无路可走即胜。不能进己穴。\n\n" +
+        "象 8、狮 7、虎 6、豹 5、狼 4、狗 3、猫 2、鼠 1。可吃同级或更弱的动物，但鼠能吃象，象不能吃鼠。\n\n" +
+        "只有鼠能下水，不能跨岸吃子。狮虎能直跳过河，河中有鼠挡路则不能跳。陷入敌方陷阱时不能吃子，且可被任何敌子吃。\n\n" +
+        "同一局面第三次出现或满 256 手未决胜判和。"
+    BoardGame.BOXES -> "红方先画。每手连接两个相邻的点，只能横连或竖连。补上最后一条边就占领这一格，并且继续画。\n\n" +
+        "一条边可以同时围住两格。40 条边画完，占格多的一方获胜，各占 8 格则和棋。"
+    BoardGame.KALAH -> "红方先播。选下排一个有种子的坑，取出全部种子，沿箭头每坑放一粒。经过自己的仓也放一粒，跳过对方的仓。\n\n" +
+        "最后一粒进己仓可再播。若落在己方空坑且对坑有子，两坑种子都收进己仓。\n\n" +
+        "一方六坑清空立即结束，另一方把余子收进自己的仓。仓内种子多者获胜，同数或满 512 手未决胜判和。"
 }
 
 @Composable
@@ -510,7 +522,7 @@ private fun Games(state: QijianState, navigate: (QijianPage) -> Unit, openGame: 
     FeaturedCartridge { openGame(BoardGame.GOMOKU) }
     Row(Modifier.fillMaxWidth().padding(top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
         QTitle("更多游戏", Modifier.weight(1f).semantics { heading() })
-        Eyebrow("02 — 07")
+        Eyebrow("02 — ${BoardGame.entries.last().cartridgeNumber()}")
     }
     val compact = LocalDensity.current.fontScale < 1.3f && LocalConfiguration.current.screenWidthDp >= 330
     BoardGame.entries.drop(1).chunked(if (compact) 2 else 1).forEach { games ->
@@ -599,7 +611,12 @@ private fun QijianState.canStart() = ready && !busy && canStartAi()
 private fun GameDetail(state: QijianState, dispatch: (QijianAction) -> Unit, navigate: (QijianPage) -> Unit, rules: () -> Unit) {
     val game = state.selectedGame
     PixelKicker("CARTRIDGE ${game.cartridgeNumber()}")
-    QHeading(game.title, "${game.width} × ${game.height} · ${game.summary().substringAfter(" · ")}")
+    val layout = when (game) {
+        BoardGame.KALAH -> "12 坑 · 2 仓"
+        BoardGame.BOXES -> "5 × 5 个点"
+        else -> "${game.width} × ${game.height} · ${game.summary().substringAfter(" · ")}"
+    }
+    QHeading(game.title, layout)
     QCard {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             QGameSprite(game, Modifier.size(40.dp))
@@ -975,7 +992,8 @@ private fun JoinPage(state: QijianState, dispatch: (QijianAction) -> Unit) {
 
 @Composable
 private fun CodeForm(label: String, placeholder: String, button: String, enabled: Boolean, submit: (String) -> Unit) {
-    var input by rememberSaveable { mutableStateOf("") }
+    // One-time codes belong to this visit. The page state holder outlives the room.
+    var input by remember { mutableStateOf("") }
     val focus = LocalFocusManager.current
     OutlinedTextField(input, { if (it.length <= 2048) input = it }, Modifier.fillMaxWidth(),
         label = { Text(label) }, placeholder = { Text(placeholder) }, maxLines = 4,

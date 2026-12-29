@@ -4,7 +4,16 @@ import java.util.Collections
 
 internal enum class XiangqiEnd { CHECKMATE, STALEMATE, REPETITION, PERPETUAL_CHECK, MOVE_LIMIT }
 
-/** Placement games use stones 1 and 2; Xiangqi uses signed piece types. An empty cell is 0. */
+/** Immutable rules for games where one action need not place a stone or pass the turn. */
+internal sealed interface TurnPosition {
+    val board: List<Int>
+    val turn: Int
+    val winner: Int?
+    val legalMoves: Set<Int>
+    fun play(move: Int): TurnPosition?
+}
+
+/** The shared envelope owns the confirmed action history and resignation, not the next player's identity. */
 @ConsistentCopyVisibility
 internal data class BoardPosition private constructor(
     val game: BoardGame,
@@ -18,20 +27,24 @@ internal data class BoardPosition private constructor(
     val xiangqiEnd: XiangqiEnd? = null,
     private val xiangqiHistory: XiangqiPly? = null,
     private val reversi: ReversiBoard? = null,
-    val quoridor: QuoridorPosition? = null,
+    val rules: TurnPosition? = null,
     val quoridorLastFrom: Int? = null,
 ) {
+    val quoridor get() = rules as? QuoridorPosition
+    val jungle get() = rules as? JunglePosition
+    val boxes get() = rules as? BoxesPosition
+    val kalah get() = rules as? KalahPosition
+
     private data class XiangqiPly(val board: List<Int>, val turn: Int, val inCheck: Boolean, val previous: XiangqiPly?)
 
     val revision: Int get() = moves.size + if (resigned != null) 1 else 0
     val inCheck get() = xiangqiHistory?.inCheck == true
 
     val legalMoves: Set<Int> by lazy {
-        if (winner != null) emptySet() else Collections.unmodifiableSet(when (game) {
+        if (winner != null) emptySet() else Collections.unmodifiableSet(rules?.legalMoves ?: when (game) {
             BoardGame.XIANGQI -> XiangqiRules.legalMoves(board, turn)
             BoardGame.CONNECT_FOUR -> (0 until game.width).mapNotNullTo(linkedSetOf(), ::dropIn)
             BoardGame.REVERSI -> linkedSetOf<Int>().apply { reversiBoard.legal(turn).forEachReversiCell { add(it) } }
-            BoardGame.QUORIDOR -> checkNotNull(quoridor).legalMoves
             else -> board.indices.filterTo(linkedSetOf()) { board[it] == 0 }
         })
     }
@@ -44,11 +57,11 @@ internal data class BoardPosition private constructor(
     fun play(stone: Int, index: Int): BoardPosition? {
         if (winner != null || stone != turn) return null
         if (game == BoardGame.XIANGQI) return playXiangqi(index)
-        if (game == BoardGame.QUORIDOR) {
-            val next = checkNotNull(quoridor).play(index) ?: return null
+        if (rules != null) {
+            val next = rules.play(index) ?: return null
+            val origin = if (rules is QuoridorPosition && !QuoridorRules.isWall(index)) board.indexOf(stone) else null
             return copy(board = next.board, moves = Collections.unmodifiableList(moves + index), turn = next.turn,
-                winner = next.winner, quoridor = next,
-                quoridorLastFrom = if (QuoridorRules.isWall(index)) null else board.indexOf(stone))
+                winner = next.winner, rules = next, quoridorLastFrom = origin)
         }
         if (index !in board.indices || board[index] != 0) return null
         if (game == BoardGame.REVERSI) return playReversi(stone, index)
@@ -129,10 +142,14 @@ internal data class BoardPosition private constructor(
         private val lineDirections = listOf(1 to 0, 0 to 1, 1 to 1, 1 to -1)
 
         fun initial(game: BoardGame): BoardPosition {
-            if (game == BoardGame.QUORIDOR) {
-                val position = QuoridorPosition.initial()
-                return BoardPosition(game, position.board, emptyList(), position.turn, quoridor = position)
+            val rules = when (game) {
+                BoardGame.QUORIDOR -> QuoridorPosition.initial()
+                BoardGame.JUNGLE -> JunglePosition.initial()
+                BoardGame.BOXES -> BoxesPosition.initial()
+                BoardGame.KALAH -> KalahPosition.initial()
+                else -> null
             }
+            if (rules != null) return BoardPosition(game, rules.board, emptyList(), rules.turn, rules = rules)
             if (game == BoardGame.XIANGQI) {
                 val board = Collections.unmodifiableList(XiangqiRules.initial())
                 return BoardPosition(game, board, emptyList(), 1, xiangqiHistory = XiangqiPly(board, 1, false, null))
