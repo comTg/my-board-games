@@ -74,6 +74,7 @@ internal data class QijianMatch(
     val rules: TurnPosition? = null,
     val quoridorLastFrom: Int? = null,
     val airfield: AirfieldView? = null,
+    val resigning: Boolean = false,
     val lockedAction: Int? = null,
     val peerLocked: Boolean = false,
 )
@@ -122,6 +123,7 @@ internal sealed interface QijianAction {
     data class Play(val index: Int) : QijianAction
     data object Resign : QijianAction
     data object Retry : QijianAction
+    data object Abandon : QijianAction
     data object Rematch : QijianAction
     data object ClearMessage : QijianAction
     data class Say(val line: TalkLine) : QijianAction

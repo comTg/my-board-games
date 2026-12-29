@@ -164,6 +164,40 @@ class HiddenRulesTest {
         assertNull(p.play(Reveal.event(13, 9)))
     }
 
+    @Test fun minesRejectJointlyImpossibleNumbersEvenIfEveryPairFits() {
+        // A1=C1=A3=1 leaves at most four neighbors of C3 available as mines.
+        val prefix = listOf(200, 202, 216)
+        assertNotNull(BoardPosition.restore(BoardGame.MINES, prefix + 518, null))
+        assertNull(BoardPosition.restore(BoardGame.MINES, prefix + 618, null))
+        val body = org.json.JSONObject().put("kind", "snapshot").put("id", "room").put("game", "mines")
+            .put("moves", org.json.JSONArray(prefix + 618)).put("resigned", 0)
+        val confirmed = BoardPosition.restore(BoardGame.MINES, prefix, null)!!
+        assertNull(BoardSnapshot.read(body, "room", BoardGame.MINES, confirmed))
+    }
+
+    @Test fun minesFeasibilityMatchesExhaustiveCompletionsOnPartiallyCoveredBoards() {
+        val random = Random(248)
+        repeat(80) {
+            val layout = MinesRules.deal(random)
+            val concealed = ((0..62).shuffled(random).take(9) + 63).toSet()
+            val known = layout.indices.filter { it !in concealed && layout[it] == MinesRules.MINE }.toSet()
+            val completions = (0 until (1 shl concealed.size)).filter {
+                Integer.bitCount(it) == MinesRules.TOTAL - known.size
+            }.map { mask ->
+                MinesRules.layout(known + concealed.filterIndexed { i, _ -> mask and (1 shl i) != 0 })
+            }
+            val visible = layout.mapIndexed { i, cell -> if (i in concealed) -1 else cell }.toMutableList()
+            val clue = visible.indices.filter { visible[it] in 0..8 }.random(random)
+            for (n in 0..8) {
+                visible[clue] = n
+                val possible = completions.any { candidate -> visible.indices.all { i ->
+                    visible[i] == -1 || visible[i] == candidate[i]
+                } }
+                assertEquals(possible, MinesRules.feasible(visible))
+            }
+        }
+    }
+
     @Test fun randomDealsAlwaysAgreeWithPublicReplay() {
         val random = Random(77)
         repeat(40) {

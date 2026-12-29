@@ -11,7 +11,6 @@ internal class RoundLocks(game: BoardGame, matchId: String, private val seat: In
     private var digest: String? = null
     private var peerDigest: String? = null
     private var lastProof: String? = null
-    private var resignationSent = false
     var mine: Int? = null
         private set
     val peerLocked get() = peerDigest != null
@@ -30,10 +29,6 @@ internal class RoundLocks(game: BoardGame, matchId: String, private val seat: In
     }
 
     fun writeGuest(body: JSONObject) {
-        if (body.opt("kind") == "resign") {
-            resignationSent = true
-            return
-        }
         digest?.let { body.put("lock", it) }
         if (peerLocked && mine != null) body.put("choice", mine).put("salt", salt)
     }
@@ -72,8 +67,6 @@ internal class RoundLocks(game: BoardGame, matchId: String, private val seat: In
     fun adopt(body: JSONObject, current: BoardPosition, next: BoardPosition): Boolean {
         val lock = body.opt("lock") as? String
         if (body.has("lock") && (lock == null || !FootballDigest.PATTERN.matches(lock))) return false
-        if (next.resigned == seat && current.resigned == null &&
-            (!resignationSent || next.moves.size != current.moves.size)) return false
         if (next.moves.size != current.moves.size) {
             if (next.moves.size != current.moves.size + 1) return false
             val pair = next.moves.last()
@@ -88,7 +81,6 @@ internal class RoundLocks(game: BoardGame, matchId: String, private val seat: In
 
     fun clear() {
         mine = null
-        resignationSent = false
         digest = null
         salt = null
         peerDigest = null

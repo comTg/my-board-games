@@ -240,10 +240,7 @@ internal fun FootballMatchPage(
                         dispatch(QijianAction.Rematch)
                     }
                 }
-                lost -> {
-                    QButton("返回大厅", Modifier.weight(1f), QTone.OUTLINE) { navigate(QijianPage.GAMES) }
-                    QButton("重新连接", Modifier.weight(1.65f), enabled = !state.busy) { dispatch(QijianAction.Retry) }
-                }
+                lost -> RecoveryActions(dispatch)
                 else -> {
                     QButton("认输", Modifier.weight(1f), QTone.GHOST, enabled = match.canResign() && !busy,
                         icon = "flag", onClick = resign)

@@ -85,7 +85,11 @@ def solo(a):
             while not nodes.keys() & OUTCOMES:
                 n = step(nodes)
                 solo_move(a, game, nodes)
-                nodes = ready(a, game, n + (2 if game == 'pasture' else 1))
+                # ready() already waits for our turn or a result. A blocked opponent adds no ply.
+                nodes = ready(a, game, n + 1)
+                if game == 'pasture' and not nodes.keys() & OUTCOMES and step(nodes) == n + 1:
+                    if '蓝方无路，自动跳过' not in nodes:
+                        raise DriverError('草地只增加一手却没有跳过提示')
                 if level != '简单':
                     a.screenshot(f'{game}-{level}.png')
                     break

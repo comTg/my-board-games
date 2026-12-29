@@ -40,6 +40,57 @@ internal object MinesRules {
         add(Clue(covered, left))
     }
 
+    /** Replay needs an actual witness, not just the pairwise deductions used by the AI.
+     * Each clue is an exact sum; the final one covers every remaining square. Squares
+     * in exactly the same clues are interchangeable, so branch on their count, not order. */
+    fun feasible(board: List<Int>): Boolean {
+        val constraints = clues(board)
+        val total = constraints.last()
+        fun solve(unknown: Long, mines: Long): Boolean {
+            var open = unknown
+            var flags = mines
+            while (true) {
+                var forced = 0L
+                var safe = 0L
+                var tight = 0L
+                var smallest = 9
+                for (clue in constraints) {
+                    val cells = clue.cells and open
+                    val size = java.lang.Long.bitCount(cells)
+                    val need = clue.count - java.lang.Long.bitCount(clue.cells and flags)
+                    if (need !in 0..size) return false
+                    when {
+                        need == 0 -> safe = safe or cells
+                        need == size -> forced = forced or cells
+                        clue !== total && size < smallest -> { tight = cells; smallest = size }
+                    }
+                }
+                if (forced and safe != 0L) return false
+                if (forced or safe != 0L) {
+                    flags = flags or forced
+                    open = open and (forced or safe).inv()
+                    continue
+                }
+                // Only the total remains; any subset of that size is a witness.
+                if (tight == 0L) return true
+                val pivot = tight and -tight
+                var group = tight
+                for (clue in constraints) {
+                    group = group and if (clue.cells and pivot != 0L) clue.cells else clue.cells.inv()
+                }
+                val rest = open xor group
+                var subset = 0L
+                while (true) {
+                    if (solve(rest, flags or subset)) return true
+                    if (subset == group) return false
+                    val unused = group xor subset
+                    subset = subset or (unused and -unused)
+                }
+            }
+        }
+        return solve(total.cells, 0L)
+    }
+
     // Split overlapping neighborhoods at their intersection. Tight bounds can determine
     // a difference even when neither individual number identifies a mine.
     fun combine(input: List<Clue>): List<Clue>? {
@@ -87,7 +138,7 @@ internal class MinesPosition private constructor(
         val hit = value == MinesRules.MINE
         val next = board.toMutableList()
         next[cell] = if (hit) value + turn - 1 else value
-        if (MinesRules.combine(MinesRules.clues(next)) == null) return null
+        if (!MinesRules.feasible(next)) return null
         return MinesPosition(Collections.unmodifiableList(next), if (hit) turn else 3 - turn,
             turn.takeIf { hit && score(turn) == 5 })
     }

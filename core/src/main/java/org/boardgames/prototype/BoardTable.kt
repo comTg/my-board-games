@@ -40,6 +40,9 @@ internal class BoardTable(
     private val opponent = if (solo && hangar != null) PlanesRules.randomFleet(random) else null
     private var peerReady = solo
     private val submitted = mutableSetOf<Int>()
+    // Bound to this revision. A lost request is retried, never carried into a newer turn.
+    var resigning = false
+        private set
     // Host freezes a target until the defender answers. Guest remembers it so retries can
     // only elicit the same answer, never a second probe at the same revision.
     var target: Int? = null
@@ -51,6 +54,7 @@ internal class BoardTable(
         (if (locks != null) locks.mine != null else position.turn != seat)
 
     fun canPlay(stone: Int, action: Int): Boolean {
+        if (resigning) return false
         if (locks == null) return ready && target == null && stone == position.turn && action in position.legalMoves
         val actor = if (locks.mine == null) seat else if (solo) 3 - seat else return false
         return position.winner == null && stone == actor && action in (position.rules as RoundPosition).choices(stone)
@@ -100,6 +104,13 @@ internal class BoardTable(
     fun guestFrame(body: JSONObject): JSONObject {
         check(!host)
         body.put("rev", position.revision)
+        if (body.opt("kind") == "resign" && position.winner == null) resigning = true
+        if (resigning) {
+            // Polls retry the same resignation. Snapshot acknowledgements stay bare: neither
+            // a delayed lock nor a pending air strike may elicit a reveal while resigning.
+            if (body.has("kind")) body.put("kind", "resign").remove("cell")
+            return body
+        }
         locks?.writeGuest(body)
         if (position.game.hidden && body.opt("kind") == "move") {
             (body.opt("cell") as? Int)?.takeIf { canPlay(seat, it) }?.let(submitted::add)
@@ -135,7 +146,9 @@ internal class BoardTable(
 
     fun adopt(body: JSONObject, next: BoardPosition): Boolean {
         if (host || !BoardSnapshot.follows(position, next)) return false
-        if ((position.game.hidden || locks != null) && BoardSnapshot.readGuest(body) != seat) return false
+        if (BoardSnapshot.readGuest(body) != seat) return false
+        if (next.resigned == seat && position.resigned == null &&
+            (!resigning || next.moves.size != position.moves.size)) return false
         if (locks != null && !locks.adopt(body, position, next)) return false
         if (position.game.hidden) {
             // A sync may include multiple host turns (e.g. a run of mines), but can only
@@ -163,6 +176,7 @@ internal class BoardTable(
             target = shot.takeIf { it != -1 }
         }
         if (next.revision > position.revision) {
+            resigning = false
             submitted.clear()
             position = next
         }

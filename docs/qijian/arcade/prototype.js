@@ -138,7 +138,8 @@
         class="edge ${h ? 'across' : 'down'} ${owner ? color(owner) : pick === i ? 'selected' : ''}" ${owner ? 'disabled' : ''}></button>`;
     })}${repeat(25, i => `<i ${place(i%5*2, Math.floor(i/5)*2)}></i>`)}</div>`;
     const count = n => s.cells.filter(p => p === n).length;
-    const hint = pick != null ? (preview.gain ? `可围住 ${preview.gain} 格，再走一手` : '确认后换手') :
+    const hint = pick != null ? (preview.result ? `可围住 ${preview.gain} 格，本手结算` :
+      preview.gain ? `可围住 ${preview.gain} 格，再走一手` : '确认后换手') :
       s.gain ? `拿下 ${s.gain} 格，继续画` : s.scene && history.length === 1 ? hints[id][s.scene] : '点两点之间的线段';
     return { board, scores: [`红方 ${count(1)}`, `蓝方 ${count(-1)}`], hint, label: '确认画线' };
   }
@@ -168,7 +169,7 @@
     const selected = from != null || pick != null;
     const focus = screen.contains(document.activeElement) ? document.activeElement : null;
     const step = !s ? '单步演示' : finished ? '已结束' : `第 ${s.step + 1} 手`;
-    const left = s ? action('undo', icon('undo') + '悔棋', '', history.length < 2 || !!finished) : action('restart', icon('reset') + '重置');
+    const left = s ? action('undo', icon('undo') + '悔棋', '', history.length < 2) : action('restart', icon('reset') + '重置');
     const right = finished ? action('again', '再来一局', 'primary') : done ? action('restart', '再试一次', 'primary') :
       s && !selected ? action('scenes', icon('play') + (s.scene ? '切换局面' : '试个残局'), 'primary') : action('confirm', label, 'primary', pick == null);
     screen.innerHTML = `<header class="top">${action('details', icon('back') + '详情')}<h1>${games[id][0]}</h1>${action('rules', icon('book') + '规则')}</header>
@@ -179,8 +180,13 @@
         (s ? `<b class="${color(s.turn)}">${name(s.turn)}</b>` : '') + (notice || hint)}</div>
         ${s ? `<button aria-label="重开与练习局面" title="重开与练习局面" data-action="scenes">${icon('reset')}</button>` : ''}</div>
       <div class="controls">${left}${right}</div></div>`;
-    if (focus?.dataset.pick) screen.querySelector(`[data-pick="${focus.dataset.pick}"]`)?.focus({ preventScroll: true });
-    if (focus?.dataset.action) screen.querySelector(`[data-action="${focus.dataset.action}"]`)?.focus({ preventScroll: true });
+    if (focus) {
+      const key = focus.hasAttribute('data-pick') ? 'pick' : 'action';
+      const same = screen.querySelector(`[data-${key}="${focus.dataset[key]}"]:enabled`);
+      const next = same || (!finished && screen.querySelector('[data-pick]:enabled')) ||
+        screen.querySelector('.controls .primary:enabled');
+      next?.focus({ preventScroll: true });
+    }
   }
   function explainMove(s, i) {
     if (from == null) return '先选择自己的动物';

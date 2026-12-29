@@ -55,7 +55,12 @@ internal fun MinesTable(match: QijianMatch, p: MinesPosition, enabled: Boolean, 
         error -> "这里已经探过了"
         match.candidate != null -> "${game.coordinate(match.candidate)} · 再点一次探查"
         last == null -> "先找到 6 颗雷获胜，找到雷后继续探查"
-        else -> "${game.coordinate(last)} · ${label(last)}" + if (p.board[last] >= 9) "，继续探查" else ""
+        else -> "${game.coordinate(last)} · ${label(last)}" + when {
+            p.board[last] < MinesRules.MINE -> ""
+            match.turn == match.myStone -> "，你继续探查"
+            match.aiDifficulty != null -> "，AI 继续探查"
+            else -> "，对手继续探查"
+        }
     })
 }
 

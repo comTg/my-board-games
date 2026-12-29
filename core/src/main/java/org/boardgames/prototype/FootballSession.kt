@@ -156,10 +156,14 @@ internal class FootballSession(
      */
     fun adopt(first: Int, rounds: List<Int>, resigned: Int?): Boolean {
         if (fault != null) return false
+        // Only a local confirmation can resign this seat. An old or divergent snapshot
+        // must not replace a previously settled round or undo a finished match.
+        if (resigned == seat && position.resigned != seat) return false
         if (first != position.first) return fail("对局的首攻方与本机不一致，本局已停止。")
         val rebuilt = FootballRules.restore(first, rounds, resigned)
             ?: return fail("对手发来的回合记录无法重放，本局已停止。")
         if (rebuilt.revision < position.revision) return true
+        if (rebuilt.revision > position.revision && (over || rounds.take(position.rounds.size) != position.rounds)) return false
         if (rebuilt.revision == position.revision) {
             return if (rebuilt == position) true else fail("两端重算的回合结果不一致，本局已停止。")
         }

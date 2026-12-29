@@ -102,6 +102,20 @@ class OriginalRulesTest {
         assertTrue(finish.legalMoves.isEmpty())
     }
 
+    @Test fun pastureRealGameCanReturnControlAfterOnlyOneConfirmedPly() {
+        // Offline acceptance, easy seed 248: blue still has sheep, but no destination.
+        val history = listOf(299, 9, 248, 2399, 456, 2393, 458, 2384, 866, 2343, 466, 2008,
+            1607, 2035, 1942, 1301, 1994, 2393, 1957, 1686, 1994, 992)
+        val before = BoardPosition.restore(BoardGame.PASTURE, history, null)!!
+        val table = BoardTable(before, 1, host = true, solo = true)
+        assertTrue(table.play(1, 1238))
+        assertEquals(23, table.position.revision)
+        assertEquals(2, table.position.passed)
+        assertEquals(1, table.position.turn)
+        assertNull(table.position.winner)
+        assertFalse(table.aiToMove)
+    }
+
     @Test fun pasturePassesAndCountsInsteadOfForcingADraw() {
         val trapped = PasturePosition(List(49) { when (it) { 0 -> 2; 24 -> -1; 47, 48 -> 0; else -> 1 } })
         val again = trapped.step(46, 47)

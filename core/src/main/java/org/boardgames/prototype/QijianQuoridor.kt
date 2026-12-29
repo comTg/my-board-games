@@ -182,6 +182,7 @@ internal fun QuoridorMatchPage(
         val hint = when {
             lost -> "棋盘保留最后一次确认的局面，不计胜负。"
             !playable -> "连接恢复前不能行动，棋盘保留已确认的局面。"
+            match.resigning -> "正在确认认输…"
             match.pending -> "正在等待对方确认这一手。"
             !canSelect -> if (difficulty != null) "AI 正在选择走棋或放墙。" else "等待对手走棋或放墙。"
             error != null && action != null -> "${if (build) wallLabel(action) else coord(action)} · $error"
@@ -222,8 +223,7 @@ internal fun QuoridorMatchPage(
             }
         }
         lost -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            QButton("返回大厅", Modifier.weight(1f), QTone.OUTLINE) { navigate(QijianPage.GAMES) }
-            QButton("重新连接", Modifier.weight(1.35f), enabled = !state.busy) { dispatch(QijianAction.Retry) }
+            RecoveryActions(dispatch)
         }
         else -> {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {

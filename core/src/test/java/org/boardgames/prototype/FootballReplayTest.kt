@@ -3,6 +3,7 @@ package org.boardgames.prototype
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -186,6 +187,20 @@ class FootballReplayTest {
         assertEquals(move(E3), fresh.lastRound?.mine)
         assertEquals(tackle(E3), fresh.lastRound?.theirs)
         assertEquals(host.position, fresh.position)
+    }
+
+    @Test fun aLongerSnapshotMustKeepSettledRoundsAndCannotReopenAResignation() {
+        val settled = playScript(hostRevealsFirst = true).first.position.rounds
+        val local = FootballSession("match", 2, 1)
+        val alternative = listOf(guard().code(), move(E3).code())
+        assertTrue(local.adopt(1, alternative, null))
+        assertNotEquals(alternative, settled.take(2))
+        assertFalse(local.adopt(1, settled, null))
+        assertEquals(alternative, local.position.rounds)
+        val retired = FootballSession("match", 1, 1)
+        assertTrue(retired.resign())
+        assertFalse(retired.adopt(1, settled, null))
+        assertEquals(1, retired.position.resigned)
     }
 
     @Test fun aSnapshotFromAnotherFirstAttackerStopsTheMatch() {

@@ -182,6 +182,12 @@ internal fun QijianApp(
     val parent = page.parent()
     val newInvite = state.invitation?.status == QijianInviteStatus.INCOMING
     val pages = rememberSaveableStateHolder()
+    // Restore drafts on rotation, but never carry a one-time code into a later visit.
+    LaunchedEffect(page) {
+        for (form in listOf(QijianPage.PAIR, QijianPage.JOIN)) {
+            if (page != form) pages.removeState(form.name)
+        }
+    }
     var dialog by rememberSaveable(page) { mutableStateOf<QDialog?>(null) }
     val stage = remember { TalkStage() }
     val online = page == QijianPage.MATCH && state.match != null && state.match.aiDifficulty == null
@@ -209,9 +215,16 @@ internal fun QijianApp(
                         label = "page",
                     ) { current ->
                         pages.SaveableStateProvider(current.name) {
+                            val scroll = rememberScrollState()
+                            // A release or a rejected resignation must be visible even when the
+                            // lobby was left scrolled down to the last cartridge.
+                            LaunchedEffect(state.message, page) {
+                                if (state.message != null && current == page &&
+                                    (current == QijianPage.GAMES || current == QijianPage.MATCH)) scroll.scrollTo(0)
+                            }
                             Column(
                                 Modifier.widthIn(max = if (current == QijianPage.MATCH) 600.dp else 520.dp)
-                                    .fillMaxWidth().fillMaxHeight().verticalScroll(rememberScrollState())
+                                    .fillMaxWidth().fillMaxHeight().verticalScroll(scroll)
                                     .padding(horizontal = if (current == QijianPage.MATCH) 11.dp else 20.dp)
                                     .padding(top = 6.dp, bottom = 20.dp),
                                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1022,9 +1035,28 @@ private fun JoinPage(state: QijianState, dispatch: (QijianAction) -> Unit) {
 }
 
 @Composable
+internal fun RowScope.RecoveryActions(dispatch: (QijianAction) -> Unit) {
+    // Only present while LOST: a successful automatic reconnect dismisses the question.
+    var confirm by rememberSaveable { mutableStateOf(false) }
+    QButton("放弃本局", Modifier.weight(1f), QTone.OUTLINE) { confirm = true }
+    QButton("重新连接", Modifier.weight(1.5f)) { dispatch(QijianAction.Retry) }
+    if (confirm) AlertDialog(
+        onDismissRequest = { confirm = false }, containerColor = Q.surface, shape = QStepShape,
+        title = { Text("放弃本局？", color = Q.ink, style = QType.title) },
+        text = { QMeta("本机将退出这盘棋，不计胜负，不能再恢复。") },
+        confirmButton = {
+            QButton("确认放弃", tone = QTone.DANGER) {
+                confirm = false
+                dispatch(QijianAction.Abandon)
+            }
+        },
+        dismissButton = { QButton("继续等待", tone = QTone.GHOST) { confirm = false } },
+    )
+}
+
+@Composable
 private fun CodeForm(label: String, placeholder: String, button: String, enabled: Boolean, submit: (String) -> Unit) {
-    // One-time codes belong to this visit. The page state holder outlives the room.
-    var input by remember { mutableStateOf("") }
+    var input by rememberSaveable { mutableStateOf("") }
     val focus = LocalFocusManager.current
     OutlinedTextField(input, { if (it.length <= 2048) input = it }, Modifier.fillMaxWidth(),
         label = { Text(label) }, placeholder = { Text(placeholder) }, maxLines = 4,

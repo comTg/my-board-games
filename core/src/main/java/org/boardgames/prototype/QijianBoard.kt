@@ -126,6 +126,7 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
         null -> when {
             lost -> "暂时无法连接"
             !playable -> "正在重新连接"
+            match.resigning -> "正在确认认输…"
             match.lockedAction != null -> when {
                 difficulty != null -> "AI 正在出招"
                 match.peerLocked -> "正在揭晓…"
@@ -279,10 +280,7 @@ private fun MatchActions(
                 QButton(if (difficulty != null) "再来一局" else "再约一局", Modifier.weight(1.65f),
                     enabled = if (difficulty != null) state.canStartAi() else state.ready && !busy) { dispatch(QijianAction.Rematch) }
             }
-            lost -> {
-                QButton("返回大厅", Modifier.weight(1f), QTone.OUTLINE) { navigate(QijianPage.GAMES) }
-                QButton("重新连接", Modifier.weight(1.65f), enabled = !state.busy) { dispatch(QijianAction.Retry) }
-            }
+            lost -> RecoveryActions(dispatch)
             else -> {
                 QButton("认输", Modifier.weight(1f), QTone.GHOST, enabled = match.canResign() && !busy, icon = "flag", onClick = resign)
                 if (match.airfield?.ready == false) {
@@ -291,6 +289,7 @@ private fun MatchActions(
                     return@Row
                 }
                 val confirm = when {
+                    match.resigning -> "正在确认…"
                     match.lockedAction != null -> "已锁定"
                     game.pairedRounds -> "锁定行动"
                     match.rules is PasturePosition && candidate != null -> if (PastureRules.jumps(candidate)) "确认跳跃" else "确认繁殖"

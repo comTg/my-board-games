@@ -99,6 +99,15 @@ python -I core/src/test/python/originals.py online
 
 `solo` 在飞行模式、无中继、未配对时从详情进入三档，简单档打到自然结算并重开，普通和困难档检查 AI 应手与认输。`online` 需要 `QIJIAN_TEST_RELAY`。双端从详情邀请，冰湖和决斗在客机锁定、房主未出招时切后台重连，草地在第 2 手重连；逐局比对终局和胜负，另开邀请码房间并认输。查看各款 `*-opening.png`、`*-solo-result.png`、`*-a-result.png`、`*-b-result.png` 以及 `ice-locked.png`、`duel-locked.png`。锁定前不可见、乱序、重复和非法历史另由 JVM 的 `OriginalReplayTest` 验证。
 
+## 联机断线恢复与表单验收
+
+```bash
+python -I core/src/test/python/recovery.py solo
+python -I core/src/test/python/recovery.py online
+```
+
+`solo` 用无效测试文本验证邀请码和配对码旋转保留、重新进入清空。`online` 需要 `QIJIAN_TEST_RELAY`，仅对驱动创建的临时设备操作：冰湖锁定后重连，房主认输并切换到离线足球，客机补收胜局；播棋长时间断线后取消放弃、重试并确认放弃；指令足球短暂离线恢复再认输；草地对局中重启房主进程，客机自动解除占用后开离线扫雷。查看 `late-win.png`、`abandon.png`、`peer-gone.png`。乱序和未请求认输另由 `MatchRecoveryTest` 覆盖。
+
 ## 环境准备（已在 Windows 验证）
 
 - Python 3.12（驱动只用标准库）、JDK 17（`JAVA_HOME` 指向 JDK 根目录）、Rust 和 `cargo` 在 `PATH`。在 Windows Git Bash 中给批处理工具传 Windows 路径；必要时用 `cygpath -w` 转换。
