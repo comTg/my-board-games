@@ -13,7 +13,12 @@ internal enum class BoardGame(val wireId: String, val title: String, val width: 
     KALAH("kalah", "播棋", 7, 2, KalahRules.MOVE_LIMIT),
     PLANES("planes", "炸飞机", 10, 10, 199),
     BANQI("banqi", "翻翻棋", 4, 8, BanqiRules.MOVE_LIMIT),
-    MINES("mines", "双人扫雷", 8, 8, 64);
+    MINES("mines", "双人扫雷", 8, 8, 64),
+    ICE("ice", "冰湖对决", 7, 7, IcePosition.LIMIT),
+    DUEL("duel", "像素决斗", 2, 2, DuelPosition.LIMIT),
+    PASTURE("pasture", "草地争夺战", 7, 7, PastureRules.LIMIT);
+
+    val pairedRounds get() = this == ICE || this == DUEL
 
     val hidden get() = this == PLANES || this == BANQI || this == MINES
 
@@ -23,6 +28,7 @@ internal enum class BoardGame(val wireId: String, val title: String, val width: 
     fun destination(move: Int) = when (this) {
         XIANGQI -> XiangqiRules.to(move)
         JUNGLE -> JungleRules.to(move)
+        PASTURE -> PastureRules.to(move)
         else -> move
     }
 

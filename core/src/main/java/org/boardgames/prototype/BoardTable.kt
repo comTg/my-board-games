@@ -21,11 +21,12 @@ internal class BoardTable(
     private val host: Boolean,
     private val solo: Boolean = false,
     random: Random = SecureRandom().asKotlinRandom(),
+    matchId: String? = null,
 ) {
     init {
         require(seat in 1..2 && (!solo || host))
         // A public snapshot cannot recreate the secrets of a suspended game.
-        require(!initial.game.hidden || initial.revision == 0)
+        require(!(initial.game.hidden || initial.game.pairedRounds) || initial.revision == 0)
     }
     var position = initial
         private set
@@ -34,6 +35,7 @@ internal class BoardTable(
         BoardGame.MINES -> MinesRules.deal(random)
         else -> null
     }
+    val locks = if (initial.game.pairedRounds) RoundLocks(initial.game, if (solo) "solo" else requireNotNull(matchId), seat) else null
     val hangar = if (initial.game == BoardGame.PLANES) Hangar() else null
     private val opponent = if (solo && hangar != null) PlanesRules.randomFleet(random) else null
     private var peerReady = solo
@@ -44,10 +46,24 @@ internal class BoardTable(
         private set
     val ready get() = hangar == null || (hangar.locked && peerReady)
 
-    fun canPlay(stone: Int, action: Int) = ready && target == null && stone == position.turn && action in position.legalMoves
+    val exchangesState get() = hangar != null || locks != null
+    val aiToMove get() = solo && position.winner == null &&
+        (if (locks != null) locks.mine != null else position.turn != seat)
+
+    fun canPlay(stone: Int, action: Int): Boolean {
+        if (locks == null) return ready && target == null && stone == position.turn && action in position.legalMoves
+        val actor = if (locks.mine == null) seat else if (solo) 3 - seat else return false
+        return position.winner == null && stone == actor && action in (position.rules as RoundPosition).choices(stone)
+    }
 
     fun play(stone: Int, action: Int): Boolean {
-        if (!host || !canPlay(stone, action)) return false
+        if (!canPlay(stone, action)) return false
+        if (locks != null) {
+            if (stone == seat) locks.lock(position.moves.size, action)
+            else position = locks.settleSolo(position, action) ?: return false
+            return true
+        }
+        if (!host) return false
         val event = when (position.game) {
             BoardGame.BANQI -> if (action < 32) Reveal.event(action, BanqiRules.code(checkNotNull(deal)[action])) else action
             BoardGame.MINES -> Reveal.event(action, checkNotNull(deal)[action])
@@ -69,12 +85,14 @@ internal class BoardTable(
         if (!host) return false
         position = position.resign(stone) ?: return false
         target = null
+        locks?.clear()
         return true
     }
 
     fun snapshot(body: JSONObject): JSONObject {
         check(host)
         if (hangar != null) body.put("ready", hangar.locked).put("target", target ?: -1)
+        locks?.writeHost(body)
         return BoardSnapshot.write(body, position, 3 - seat)
     }
 
@@ -82,6 +100,7 @@ internal class BoardTable(
     fun guestFrame(body: JSONObject): JSONObject {
         check(!host)
         body.put("rev", position.revision)
+        locks?.writeGuest(body)
         if (position.game.hidden && body.opt("kind") == "move") {
             (body.opt("cell") as? Int)?.takeIf { canPlay(seat, it) }?.let(submitted::add)
         }
@@ -95,6 +114,11 @@ internal class BoardTable(
     /** Called for both requests and acknowledgements. A stale response is a no-op. */
     fun receiveGuest(body: JSONObject) {
         if (!host || body.opt("rev") != position.revision || position.winner != null) return
+        if (locks != null) {
+            if (body.opt("kind") == "resign") resign(3 - seat)
+            else locks.receive(body, position)?.let { position = it }
+            return
+        }
         if (hangar != null && body.opt("ready") == true) peerReady = true
         when (body.optString("kind")) {
             "resign" -> resign(3 - seat)
@@ -111,8 +135,9 @@ internal class BoardTable(
 
     fun adopt(body: JSONObject, next: BoardPosition): Boolean {
         if (host || !BoardSnapshot.follows(position, next)) return false
+        if ((position.game.hidden || locks != null) && BoardSnapshot.readGuest(body) != seat) return false
+        if (locks != null && !locks.adopt(body, position, next)) return false
         if (position.game.hidden) {
-            if (BoardSnapshot.readGuest(body) != seat) return false
             // A sync may include multiple host turns (e.g. a run of mines), but can only
             // confirm a guest turn actually requested from this revision.
             var shooter = position.turn

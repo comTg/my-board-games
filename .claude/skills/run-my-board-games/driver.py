@@ -24,7 +24,7 @@ APK = ROOT / "app/build/run-skill/outputs/apk/debug/app-debug.apk"
 IMAGE = "system-images;android-36;default;x86_64"
 CODE = re.compile(
     r"MBG[12]\.[A-Za-z0-9_-]+|QJ-(?:[PG]1|G2\.(?:reversi|tic-tac-toe|connect-four|xiangqi|"
-    r"football|instruction-football|quoridor|jungle|boxes|kalah|planes|banqi|mines))\.[0-9a-f]{64}\.[0-9a-f]{32}"
+    r"football|instruction-football|quoridor|jungle|boxes|kalah|planes|banqi|mines|ice|duel|pasture))\.[0-9a-f]{64}\.[0-9a-f]{32}"
 )
 BOARDS = {
     # Description prefix, columns, rows, intersection-based taps.

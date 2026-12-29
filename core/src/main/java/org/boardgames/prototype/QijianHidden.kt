@@ -3,17 +3,12 @@ package org.boardgames.prototype
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -22,78 +17,6 @@ private val Red = Color(0xFFF47A70)
 private val Blue = Color(0xFF83BDFF)
 private val Ink = Color(0xFF25233E)
 private val Cream = Color(0xFFFFE6B6)
-
-/** One hit map for touch and accessibility. The labels are built from visible tiles only. */
-@Composable
-private fun Grid(game: BoardGame, enabled: Boolean, preview: Int?, last: Int?, tap: (Int) -> Unit,
-                 description: (Int) -> String, tile: @Composable BoxScope.(Int) -> Unit) {
-    val latest by rememberUpdatedState(tap)
-    val width = game.width
-    val height = game.height
-    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-        Column(Modifier.widthIn(max = if (game == BoardGame.BANQI) 222.dp else 446.dp).fillMaxWidth()
-            .qPanel(face = Ink, stroke = Q.line).padding(5.dp)) {
-            Row(Modifier.fillMaxWidth().padding(start = 17.dp)) {
-                repeat(width) { col -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    Text(('A' + col).toString(), style = QType.label, color = Q.muted)
-                } }
-            }
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.width(17.dp).fillMaxHeight(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    repeat(height) { row -> Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                        Text((row + 1).toString(), fontSize = 10.sp, color = Q.muted)
-                    } }
-                }
-                Column(Modifier.weight(1f).aspectRatio(width.toFloat() / height)
-                    .then(if (enabled) Modifier.pointerInput(game) {
-                        detectTapGestures { p ->
-                            val x = (p.x * width / size.width).toInt()
-                            val y = (p.y * height / size.height).toInt()
-                            if (x in 0 until width && y in 0 until height) latest(y * width + x)
-                        }
-                    } else Modifier)) {
-                    repeat(height) { row -> Row(Modifier.fillMaxWidth().weight(1f)) {
-                        repeat(width) { col ->
-                            val i = row * width + col
-                            val label = "${game.coordinate(i)}，${description(i)}" + when (i) {
-                                preview -> "，已预选"
-                                last -> "，最近一手"
-                                else -> ""
-                            }
-                            Box(Modifier.weight(1f).fillMaxHeight().padding(.6.dp).then(when (i) {
-                                preview -> Modifier.border(3.dp, Q.gold)
-                                last -> Modifier.border(2.dp, Q.green)
-                                else -> Modifier
-                            }).clearAndSetSemantics {
-                                contentDescription = label
-                                if (enabled) {
-                                    role = Role.Button
-                                    selected = i == preview
-                                    onClick { latest(i); true }
-                                }
-                            }, contentAlignment = Alignment.Center) { tile(i) }
-                        }
-                    } }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun Tile(face: Color, raised: Boolean = true) {
-    Canvas(Modifier.fillMaxSize()) {
-        drawRect(face)
-        if (raised) {
-            val d = size.minDimension * .085f
-            drawRect(Color.White.copy(.24f), size = Size(size.width, d))
-            drawRect(Color.Black.copy(.24f), Offset(0f, size.height - d), Size(size.width, d))
-        }
-    }
-}
-
-@Composable
-private fun Hint(text: String) = QMeta(text, Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Polite }, color = Q.ink2, center = true)
 
 @Composable
 internal fun MinesTable(match: QijianMatch, p: MinesPosition, enabled: Boolean, select: (Int?) -> Unit) {
@@ -106,19 +29,19 @@ internal fun MinesTable(match: QijianMatch, p: MinesPosition, enabled: Boolean, 
         else -> "周围 $value 雷"
     }
     val last = match.last?.let(Reveal::cell)
-    Grid(game, enabled, match.candidate, last, { i ->
+    QGrid(game, enabled, match.candidate, last, { i ->
         error = i !in match.legalMoves
         select(i.takeUnless { error })
     }, ::label) { cell ->
         val v = p.board[cell]
         when {
-            v == MinesRules.UNKNOWN -> Tile(if (cell == match.candidate) Color(0xFF955E37) else Color(0xFF528479))
+            v == MinesRules.UNKNOWN -> QTile(if (cell == match.candidate) Color(0xFF955E37) else Color(0xFF528479))
             v >= MinesRules.MINE -> {
-                Tile(if (v == 9) Red else Blue)
+                QTile(if (v == 9) Red else Blue)
                 QPixelArt(PixelArt.MINES, Modifier.fillMaxSize(.78f))
             }
             else -> {
-                Tile(Color(0xFFFFECCE), false)
+                QTile(Color(0xFFFFECCE), false)
                 Text(v.toString(), color = when (v) {
                     0 -> Color(0xFF908270)
                     1 -> Color(0xFF3558AE)
@@ -128,7 +51,7 @@ internal fun MinesTable(match: QijianMatch, p: MinesPosition, enabled: Boolean, 
             }
         }
     }
-    if (match.result == null) Hint(when {
+    if (match.result == null) QBoardHint(when {
         error -> "这里已经探过了"
         match.candidate != null -> "${game.coordinate(match.candidate)} · 再点一次探查"
         last == null -> "先找到 6 颗雷获胜，找到雷后继续探查"
@@ -150,7 +73,7 @@ internal fun BanqiTable(match: QijianMatch, p: BanqiPosition, enabled: Boolean, 
         0 -> "空格"
         else -> (if (piece > 0) "红" else "黑") + xiangqiPieceName(piece)
     }
-    Grid(game, enabled, dest, match.last?.let(BanqiRules::to), { i ->
+    QGrid(game, enabled, dest, match.last?.let(BanqiRules::to), { i ->
         invalid = false
         when {
             p.board[i] == BanqiRules.BACK -> { source = null; select(i) }
@@ -170,7 +93,7 @@ internal fun BanqiTable(match: QijianMatch, p: BanqiPosition, enabled: Boolean, 
         else -> ""
     } }) { cell ->
         val piece = p.board[cell]
-        Tile(when {
+        QTile(when {
             cell == source -> Q.gold
             target(cell) != null -> Color(0xFF81C8A6)
             piece == BanqiRules.BACK -> Color(0xFFAF6647)
@@ -186,7 +109,7 @@ internal fun BanqiTable(match: QijianMatch, p: BanqiPosition, enabled: Boolean, 
             else -> Canvas(Modifier.fillMaxSize(.86f)) { qDrawXiangqi(center, size.minDimension / 2, piece, paint) }
         }
     }
-    if (match.result == null) Hint(when {
+    if (match.result == null) QBoardHint(when {
         invalid -> "不能走到这里，选明子后点绿色格"
         candidate != null && candidate < 32 -> "${game.coordinate(candidate)} · 再点一次翻开"
         candidate != null -> "${game.coordinate(BanqiRules.from(candidate))} → ${game.coordinate(BanqiRules.to(candidate))} · 再点一次确认"
@@ -225,7 +148,7 @@ internal fun PlanesTable(match: QijianMatch, p: PlanesPosition, enabled: Boolean
         }
     }
     fun part(i: Int) = if (home) PlanesRules.answer(view.fleet, i) else 0
-    Grid(game, (canPlace && view.fleet.size < 3) || (!home && enabled), if (placing) head else match.candidate, last, { i ->
+    QGrid(game, (canPlace && view.fleet.size < 3) || (!home && enabled), if (placing) head else match.candidate, last, { i ->
         if (placing) head = i else {
             repeated = i !in match.legalMoves
             select(i.takeUnless { repeated })
@@ -239,7 +162,7 @@ internal fun PlanesTable(match: QijianMatch, p: PlanesPosition, enabled: Boolean
     } }) { i ->
         val part = part(i)
         val preview = plane != null && i in plane.cells
-        Tile(when {
+        QTile(when {
             preview -> if (fits) Q.green else Red
             part == PlanesRules.HEAD -> Q.gold
             part == PlanesRules.BODY -> Blue
@@ -254,7 +177,7 @@ internal fun PlanesTable(match: QijianMatch, p: PlanesPosition, enabled: Boolean
         }
     }
     if (placing) {
-        Hint("${view.fleet.size} / 3 · " + when {
+        QBoardHint("${view.fleet.size} / 3 · " + when {
             view.fleet.size == 3 -> "锁定后不能再调整"
             head == null -> "点格子放机头，或随机布阵"
             plane == null -> "飞机越界，试试旋转"
@@ -271,7 +194,7 @@ internal fun PlanesTable(match: QijianMatch, p: PlanesPosition, enabled: Boolean
         }
     } else if (match.result == null && view.ready) {
         val action = match.last
-        Hint(when {
+        QBoardHint(when {
             repeated -> "这里已轰炸过，换一个目标"
             match.candidate != null -> "${game.coordinate(match.candidate)} · 再点一次轰炸"
             home -> "黄色为机头 · 切回敌方空域轰炸"

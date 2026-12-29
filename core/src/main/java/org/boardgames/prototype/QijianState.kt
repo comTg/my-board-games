@@ -74,6 +74,8 @@ internal data class QijianMatch(
     val rules: TurnPosition? = null,
     val quoridorLastFrom: Int? = null,
     val airfield: AirfieldView? = null,
+    val lockedAction: Int? = null,
+    val peerLocked: Boolean = false,
 )
 
 internal data class AirfieldView(val fleet: List<PlanesRules.Plane>, val locked: Boolean, val ready: Boolean)

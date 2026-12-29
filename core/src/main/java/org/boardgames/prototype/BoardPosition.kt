@@ -61,7 +61,7 @@ internal data class BoardPosition private constructor(
             val next = rules.play(index) ?: return null
             val origin = if (rules is QuoridorPosition && !QuoridorRules.isWall(index)) board.indexOf(stone) else null
             return copy(board = next.board, moves = Collections.unmodifiableList(moves + index), turn = next.turn,
-                winner = next.winner, rules = next, quoridorLastFrom = origin)
+                winner = next.winner, rules = next, quoridorLastFrom = origin, passed = (next as? PasturePosition)?.passed)
         }
         if (index !in board.indices || board[index] != 0) return null
         if (game == BoardGame.REVERSI) return playReversi(stone, index)
@@ -150,6 +150,9 @@ internal data class BoardPosition private constructor(
                 BoardGame.PLANES -> PlanesPosition.initial()
                 BoardGame.BANQI -> BanqiPosition.initial()
                 BoardGame.MINES -> MinesPosition.initial()
+                BoardGame.ICE -> IcePosition()
+                BoardGame.DUEL -> DuelPosition()
+                BoardGame.PASTURE -> PasturePosition()
                 else -> null
             }
             if (rules != null) return BoardPosition(game, rules.board, emptyList(), rules.turn, rules = rules)

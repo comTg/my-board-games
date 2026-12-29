@@ -17,11 +17,14 @@ class BoardAiTest {
             for (difficulty in AiDifficulty.entries) {
                 val table = BoardTable(start, 1, host = true, solo = true, random = Random(7))
                 table.hangar?.apply { shuffle(); lock() }
-                assertTrue(table.play(start.turn, start.legalMoves.first()))
+                val opening = (start.rules as? RoundPosition)?.choices(1) ?: start.legalMoves
+                assertTrue(table.play(1, opening.first()))
                 val afterPlayer = table.position
                 val move = BoardAi.chooseMove(afterPlayer, difficulty, Random(42))
-                assertTrue("$game / $difficulty: $move", move in afterPlayer.legalMoves)
-                assertTrue(table.play(afterPlayer.turn, move!!))
+                val replies = (afterPlayer.rules as? RoundPosition)?.choices(2) ?: afterPlayer.legalMoves
+                assertTrue("$game / $difficulty: $move", move in replies)
+                assertTrue(table.play(if (game.pairedRounds) 2 else afterPlayer.turn, move!!))
+                assertTrue(table.position.moves.isNotEmpty())
                 assertNull(BoardAi.chooseMove(afterPlayer.resign(1)!!, difficulty))
             }
         }

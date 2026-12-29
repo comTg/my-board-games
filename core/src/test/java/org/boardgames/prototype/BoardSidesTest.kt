@@ -22,7 +22,9 @@ class BoardSidesTest {
             val start = BoardPosition.initial(game)
             val table = BoardTable(start, 1, host = true, solo = true, random = Random(5))
             table.hangar?.apply { shuffle(); lock() }
-            check(table.play(1, start.legalMoves.first()))
+            val rounds = start.rules as? RoundPosition
+            check(table.play(1, (rounds?.choices(1) ?: start.legalMoves).first()))
+            if (rounds != null) check(table.play(2, rounds.choices(2).first()))
             for (position in listOf(start, table.position)) {
                 val packet = JSONObject().put("kind", "position").put("id", id).put("game", game.wireId)
                 val body = JSONObject(BoardSnapshot.write(packet, position, guest).toString())

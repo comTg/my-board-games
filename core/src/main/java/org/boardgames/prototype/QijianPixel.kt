@@ -99,6 +99,9 @@ internal fun QGameSprite(game: BoardGame, modifier: Modifier = Modifier) {
         BoardGame.PLANES -> PixelArt.PLANES
         BoardGame.BANQI -> PixelArt.BANQI
         BoardGame.MINES -> PixelArt.MINES
+        BoardGame.ICE -> PixelArt.ICE
+        BoardGame.DUEL -> PixelArt.DUEL
+        BoardGame.PASTURE -> PixelArt.PASTURE
     }, modifier)
 }
 

@@ -78,10 +78,10 @@ internal class QBoardColors(val light: Color, val grid: Color, val ink: Color)
 internal fun qBoardColors(game: BoardGame) = when (game) {
     BoardGame.GOMOKU, BoardGame.XIANGQI, BoardGame.QUORIDOR, BoardGame.BOXES, BoardGame.KALAH, BoardGame.BANQI ->
         QBoardColors(Color(0xFFF0D9AC), Color(0xFF8A6748), Color(0xFF61432E))
-    BoardGame.REVERSI, BoardGame.FOOTBALL, BoardGame.JUNGLE, BoardGame.MINES ->
+    BoardGame.REVERSI, BoardGame.FOOTBALL, BoardGame.JUNGLE, BoardGame.MINES, BoardGame.PASTURE ->
         QBoardColors(Color(0xFFBED7AF), Color(0xFF567654), Color(0xFF25442E))
     BoardGame.TIC_TAC_TOE -> QBoardColors(Color(0xFFF7EAD1), Color(0xFF9E805F), Color(0xFF583F2D))
-    BoardGame.CONNECT_FOUR, BoardGame.PLANES -> QBoardColors(Color(0xFFABBCE8), Color(0xFF57699D), Color(0xFF202E53))
+    BoardGame.ICE, BoardGame.DUEL, BoardGame.CONNECT_FOUR, BoardGame.PLANES -> QBoardColors(Color(0xFFABBCE8), Color(0xFF57699D), Color(0xFF202E53))
 }
 
 
@@ -126,6 +126,9 @@ private fun BoardGame.summary() = when (this) {
     BoardGame.PLANES -> "秘密布阵 · 先击毁三架飞机获胜"
     BoardGame.BANQI -> "首翻定色 · 翻棋或走棋，困住对手"
     BoardGame.MINES -> "十一颗雷 · 找到雷就继续，先得六分胜"
+    BoardGame.ICE -> "同时滑行 · 让对手先落水"
+    BoardGame.DUEL -> "同时出招 · 猜准攻守，击倒对手"
+    BoardGame.PASTURE -> "繁殖或跳跃 · 争夺更多羊群"
 }
 
 private fun BoardGame.rules() = when (this) {
@@ -149,6 +152,14 @@ private fun BoardGame.rules() = when (this) {
         "轮流点敌区一个未打过的格子。圆点表示未中，叉号表示机身，击中机头即击毁，残骸保留。先击毁三架获胜。布阵只留在本机。"
     BoardGame.BANQI -> "先手翻出的颜色归自己。每手翻一枚暗子，或让己方明子横竖走一格。帅、仕、相、车、马、炮、兵依次从强到弱，同级可吃。兵能吃帅，帅不能吃兵。\n\n" +
         "炮吃子必须隔恰好一子，可隔暗子，能打任意明敌。无路可走且无子可翻者负。同一局面出现三次、连续 60 手未翻未吃或满 1024 手判和。好友局由房主保管暗盘。"
+    BoardGame.ICE -> "点相邻冰格横竖滑一步，点自己站稳。双方锁定后同时亮招。抢同一格、互换位置都留在原地。\n\n" +
+        "撞上站稳的对手，会从原位反弹一格，出界或掉进冰洞就输。离开且无人占据的冰格会碎裂。\n\n" +
+        "满 30 回合比横竖相邻的冰格数，多者胜，相同判和。"
+    BoardGame.DUEL -> "双方同时出招，初始生命 5、体力 3，体力上限 4。普攻耗 1 打 1，重击耗 2 打 2。\n\n" +
+        "格挡回 1 体力，免疫普攻、少受 1 点重击伤害。闪避耗 1，躲开重击并反击 1 点，但躲不开普攻。蓄力回 2 体力。\n\n" +
+        "生命归零即倒下，双倒判和。满 20 回合比剩余生命，同血判和。"
+    BoardGame.PASTURE -> "红方先走。点自己的羊，再选空地。邻近八格可繁殖，隔两格可跳跃，跳跃会离开原位。可跨过羊和岩石，不能落在岩石上。\n\n" +
+        "落点周围八格的敌羊都归你。无路自动跳过。一方清零、双方无路、同一局面出现三次或满 200 手，比羊的数量，同数判和。"
     BoardGame.MINES -> "红方先探。8 × 8 格里藏着 11 颗雷。找到雷得 1 分并继续，先得 6 分获胜。\n\n" +
         "安全格显示周围八格的雷数，含已发现的雷，随后换手。零也只开一格，第一手可以找到雷。好友局由房主保管雷区。"
 }
@@ -621,6 +632,7 @@ private fun GameDetail(state: QijianState, dispatch: (QijianAction) -> Unit, nav
     val game = state.selectedGame
     PixelKicker("CARTRIDGE ${game.cartridgeNumber()}")
     val layout = when (game) {
+        BoardGame.DUEL -> "5 点生命 · 20 回合"
         BoardGame.KALAH -> "12 坑 · 2 仓"
         BoardGame.BOXES -> "5 × 5 个点"
         else -> "${game.width} × ${game.height} · ${game.summary().substringAfter(" · ")}"
@@ -663,6 +675,7 @@ private fun AiSetup(state: QijianState, dispatch: (QijianAction) -> Unit, naviga
     val game = state.selectedGame
     QHeading("${game.title} · 人机对战", when (game) {
         BoardGame.FOOTBALL -> "无需联网。你先开球。"
+        BoardGame.ICE, BoardGame.DUEL -> "无需联网。你是红方，双方同时出招。"
         BoardGame.BANQI -> "无需联网。你先翻棋，首翻定色。"
         else -> "无需联网。你执${game.sideName(1)}先行。"
     })
@@ -940,7 +953,11 @@ private fun InvitePage(state: QijianState, dispatch: (QijianAction) -> Unit, nav
                 if (!room) Eyebrow("${game.wireId.uppercase()} / 好友对局", Q.green)
                 QTitle(if (room) "${game.title}房间" else game.title)
                 QMeta(if (code != null) {
-                    "好友加入后开始 · ${if (game == BoardGame.FOOTBALL) "你先开球" else "随机先后手"}"
+                    "好友加入后开始 · " + when {
+                        game.pairedRounds -> "同时出招"
+                        game == BoardGame.FOOTBALL -> "你先开球"
+                        else -> "随机先后手"
+                    }
                 } else game.summary())
             }
         }
@@ -949,6 +966,7 @@ private fun InvitePage(state: QijianState, dispatch: (QijianAction) -> Unit, nav
             if (incoming || waiting) {
                 HorizontalDivider(color = Q.line)
                 QMeta(when {
+                    game.pairedRounds -> "随机分红蓝，双方同时出招。"
                     game != BoardGame.FOOTBALL -> "开局时随机分先后手。"
                     incoming -> "好友先开球，你后开球。"
                     else -> "你先开球，好友后开球。"

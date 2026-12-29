@@ -85,7 +85,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         var lastCheck: Long = 0,
         var checking: Boolean = false,
     ) {
-        val table = BoardTable(initial, myStone, host)
+        val table = BoardTable(initial, myStone, host, matchId = id)
         val position get() = table.position
     }
     private var game: Game? = null
@@ -162,14 +162,13 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         val applied = if (resign) current.table.resign(HUMAN_STONE)
             else current.table.play(HUMAN_STONE, current.candidate ?: return)
         if (!applied) return
-        val next = current.position
         current.candidate = null
         if (resign) {
             aiJob?.cancel()
-        } else if (next.winner == null && next.turn == AI_STONE) {
+        } else if (current.table.aiToMove) {
             aiJob = viewModelScope.launch {
                 // Passes, completing boxes and sowing into a store can all keep the same player on turn.
-                while (current.position.winner == null && current.position.turn == AI_STONE) {
+                while (current.table.aiToMove) {
                     val before = current.position
                     delay(320)
                     val move = withContext(Dispatchers.Default) {
@@ -806,9 +805,18 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             push(current)
             return
         }
-        if (!resign && !current.table.canPlay(stone, current.candidate ?: return)) return
-        val frame = gamePacket(if (resign) "resign" else "move", current.id, old.game)
-        if (!resign) frame.put("cell", current.candidate)
+        val kind = when {
+            resign -> "resign"
+            old.game.pairedRounds -> {
+                if (!current.table.play(stone, current.candidate ?: return)) return
+                current.candidate = null
+                "sync"
+            }
+            current.table.canPlay(stone, current.candidate ?: return) -> "move"
+            else -> return
+        }
+        val frame = gamePacket(kind, current.id, old.game)
+        if (kind == "move") frame.put("cell", current.candidate)
         current.pending = true
         request(current.peer, current.table.guestFrame(frame)) { reply ->
             if (game !== current) return@request
@@ -827,10 +835,10 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 return@request
             }
             seen(current)
-            if (current.table.hangar != null && !reply.has("kind")) {
+            if (current.table.exchangesState && !reply.has("kind")) {
                 val before = current.position
                 current.table.receiveGuest(reply)
-                // An acknowledged shot is now part of the confirmed history on both screens.
+                // Push a settled round or shot immediately rather than waiting for another poll.
                 if (before !== current.position) push(current)
             }
         }
@@ -840,7 +848,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         current.lastCheck = now()
         if (!ready || current.checking) return
         current.checking = true
-        if (current.host && current.table.hangar != null) {
+        if (current.host && current.table.exchangesState) {
             push(current, polling = true)
             return
         }
@@ -862,10 +870,10 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
 
     private fun missing(current: Game, reply: JSONObject?) {
         if (game !== current) return
-        if (current.position.game.hidden && current.position.winner == null && reply?.optString("status") == "gone") {
+        if ((current.position.game.hidden || current.position.game.pairedRounds) && current.position.winner == null && reply?.optString("status") == "gone") {
             game = null
             if (page == QijianPage.MATCH) page = QijianPage.GAMES
-            message = "对方已丢失本局状态，无法恢复暗盘，请重新开局。"
+            message = "对方已丢失本局状态，无法恢复，请重新开局。"
             return
         }
         current.connected = false
@@ -1060,13 +1068,13 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             val finished = previousFinish?.takeIf { it.id == id && it.peer == peer && it.position.game == boardGame }
             if (finished != null && kind in setOf("sync", "move", "resign")) return snapshot(finished)
             val starting = offer?.let { it.id == id && it.peer == peer && it.status == QijianInviteStatus.OPENING } == true
-            return answer(if (boardGame.hidden && !starting) "gone" else "invalid")
+            return answer(if ((boardGame.hidden || boardGame.pairedRounds) && !starting) "gone" else "invalid")
         }
         return when (kind) {
             "snapshot" -> {
                 if (active.host) return answer("invalid")
                 if (!acceptSnapshot(active, body)) return answer("invalid")
-                if (active.table.hangar != null) active.table.guestFrame(answer("ok")) else answer("ok")
+                if (active.table.exchangesState) active.table.guestFrame(answer("ok")) else answer("ok")
             }
             // A ping is not a confirmed snapshot: the guest stays locked until sync returns.
             "game_ping" -> if (!active.host) answer("ok") else answer("invalid")
@@ -1178,6 +1186,8 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             }
             rules is PlanesPosition -> "击毁三架飞机，红方 ${rules.score(1)} 架，蓝方 ${rules.score(2)} 架。"
             rules is MinesPosition -> "先找到六颗雷，红方 ${rules.score(1)} 分，蓝方 ${rules.score(2)} 分。"
+            rules is RoundPosition -> rules.reason
+            rules is PasturePosition -> rules.reason
             rules is BanqiPosition -> rules.reason
             rules is JunglePosition -> rules.reason
             rules is BoxesPosition -> "方格已围完，红方 ${rules.cells.count { it == 1 }} 格，蓝方 ${rules.cells.count { it == 2 }} 格。"
@@ -1186,9 +1196,11 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             winner == 0 -> "棋盘已下满，双方均未连成五子。"
             else -> "${if (winner == 1) "黑" else "白"}棋连成五子或以上。"
         }
-        QijianMatch(game, board, legalMoves, passed, myStone, turn, moves.lastOrNull(),
+        val choices = if (rules is RoundPosition && winner == null) rules.choices(myStone) else legalMoves
+        QijianMatch(game, board, choices, passed, myStone, turn, moves.lastOrNull(),
             winning, result, connection, candidate, pending, moves.size, reason, difficulty, inCheck,
             rules = rules, quoridorLastFrom = quoridorLastFrom,
+            lockedAction = locks?.mine, peerLocked = locks?.peerLocked == true,
             airfield = hangar?.let { AirfieldView(it.fleet, it.locked, this@toMatch.ready) })
     }
 

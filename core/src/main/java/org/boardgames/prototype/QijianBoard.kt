@@ -58,7 +58,8 @@ internal fun BoardGame.sideName(stone: Int) = when (this) {
     BoardGame.FOOTBALL -> if (stone == 1) "先开球" else "后开球"
     BoardGame.QUORIDOR -> if (stone == 1) "圆棋" else "方棋"
     BoardGame.BANQI -> if (stone == 1) "先手" else "后手"
-    BoardGame.JUNGLE, BoardGame.BOXES, BoardGame.KALAH, BoardGame.MINES, BoardGame.PLANES -> if (stone == 1) "红" else "蓝"
+    BoardGame.JUNGLE, BoardGame.BOXES, BoardGame.KALAH, BoardGame.MINES, BoardGame.PLANES,
+    BoardGame.ICE, BoardGame.DUEL, BoardGame.PASTURE -> if (stone == 1) "红" else "蓝"
     else -> if (stone == 1) "黑" else "白"
 }
 
@@ -81,7 +82,8 @@ internal fun xiangqiPieceName(piece: Int) = when (abs(piece)) {
     XiangqiRules.SOLDIER -> if (piece > 0) "兵" else "卒"
     else -> ""
 }
-private fun QijianMatch.canSelect() = canResign() && turn == myStone && airfield?.ready != false
+private fun QijianMatch.canSelect() = canResign() && airfield?.ready != false &&
+    (if (game.pairedRounds) lockedAction == null else turn == myStone)
 internal fun QijianMatch.canResign() = result == null && connection.playable && !pending &&
     (football == null || football.phase == FootballPhase.CHOOSE)
 
@@ -112,6 +114,9 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
         BoardGame.PLANES -> "轰炸"
         BoardGame.BANQI -> "行动"
         BoardGame.MINES -> "探查"
+        BoardGame.ICE -> "滑行"
+        BoardGame.DUEL -> "出招"
+        BoardGame.PASTURE -> "扩张"
         else -> "落子"
     }
     val title = when (result) {
@@ -121,6 +126,12 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
         null -> when {
             lost -> "暂时无法连接"
             !playable -> "正在重新连接"
+            match.lockedAction != null -> when {
+                difficulty != null -> "AI 正在出招"
+                match.peerLocked -> "正在揭晓…"
+                else -> "已锁定，等待对手"
+            }
+            game.pairedRounds -> if (match.peerLocked) "对手已锁定" else "选择你的行动"
             match.pending -> "等待确认…"
             match.airfield?.locked == false -> "布置你的飞机"
             match.airfield?.ready == false -> "等待对手布阵"
@@ -147,13 +158,14 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(if (playable) Q.gold else Q.ochre))
             Text(title, Modifier.weight(1f).semantics { heading() }, color = Q.ink, style = QType.headline)
-            if (match.rules != null) Text("第 ${match.moveCount} 手", color = Q.muted, style = QType.caption)
+            if (game.pairedRounds) Text("第 ${match.moveCount + 1} 回合", color = Q.muted, style = QType.caption)
+            else if (match.rules != null) Text("第 ${match.moveCount} 手", color = Q.muted, style = QType.caption)
             QTag(status, warm = !playable, quiet = playable, dot = difficulty == null)
         }
     }
     val canSelect = match.canSelect() && !busy
     if (match.rules != null) {
-        val select: (Int?) -> Unit = { dispatch(QijianAction.Select(it, confirmIfSelected = true)) }
+        val select: (Int?) -> Unit = { dispatch(QijianAction.Select(it, confirmIfSelected = !game.pairedRounds)) }
         when (val rules = match.rules) {
             is JunglePosition -> JungleTable(match, rules, canSelect, select)
             is BoxesPosition -> BoxesTable(match, rules, canSelect, select)
@@ -161,6 +173,9 @@ internal fun QijianMatchPage(state: QijianState, dispatch: (QijianAction) -> Uni
             is PlanesPosition -> PlanesTable(match, rules, canSelect, select, dispatch)
             is BanqiPosition -> BanqiTable(match, rules, canSelect, select)
             is MinesPosition -> MinesTable(match, rules, canSelect, select)
+            is IcePosition -> IceTable(match, rules, canSelect, select)
+            is DuelPosition -> DuelTable(match, rules, canSelect, select)
+            is PasturePosition -> PastureTable(match, rules, canSelect, select)
             is QuoridorPosition -> {
                 QuoridorMatchPage(state, match, rules, dispatch, navigate, resign)
                 return
@@ -276,6 +291,9 @@ private fun MatchActions(
                     return@Row
                 }
                 val confirm = when {
+                    match.lockedAction != null -> "已锁定"
+                    game.pairedRounds -> "锁定行动"
+                    match.rules is PasturePosition && candidate != null -> if (PastureRules.jumps(candidate)) "确认跳跃" else "确认繁殖"
                     match.pending -> "正在确认…"
                     match.rules is BanqiPosition && candidate != null -> if (candidate < 32) "确认翻开" else "确认走棋"
                     match.rules != null -> "确认$verb"
@@ -304,7 +322,11 @@ private fun MatchActions(
 @Composable
 private fun Seat(stone: Int, match: QijianMatch, modifier: Modifier) {
     val self = match.myStone == stone
-    val active = match.result == null && match.turn == stone
+    val active = match.result == null && when {
+        !match.game.pairedRounds -> match.turn == stone
+        self -> match.lockedAction == null
+        else -> !match.peerLocked
+    }
     Row(modifier.talkSeat(self, 27.dp).heightIn(min = 46.dp).qPanel(stroke = if (active) Q.gold else Q.line, depth = 0.dp)
         .padding(horizontal = 8.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.spacedBy(7.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -322,6 +344,9 @@ private fun Seat(stone: Int, match: QijianMatch, modifier: Modifier) {
             Text("$name · ${match.seatLabel(stone)}", color = Q.ink,
                 fontSize = 13.sp, lineHeight = 17.sp, fontWeight = FontWeight.Bold)
             val caption = when (val rules = match.rules) {
+                is PasturePosition -> "${rules.count(stone)} 只羊"
+                is DuelPosition -> rules.fighter(stone).let { "生命 ${it.hp} · 体力 ${it.energy}" }
+                is IcePosition -> "相邻冰格 ${rules.exits(stone)}"
                 is MinesPosition -> "找到 ${rules.score(stone)} 颗雷"
                 is PlanesPosition -> "击毁 ${rules.score(stone)} / 3"
                 is BanqiPosition -> if (rules.redSeat == 0) null else
@@ -352,7 +377,7 @@ private fun ResultCard(match: QijianMatch, title: String) {
         .semantics { liveRegion = LiveRegionMode.Polite }) {
         if (win) WinConfetti()
         Column(Modifier.padding(horizontal = 18.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text("对局结束 · 第 ${match.moveCount} 手", color = if (win) Q.gold else Q.muted, style = QType.label)
+            Text("对局结束 · 第 ${match.moveCount} ${if (game.pairedRounds) "回合" else "手"}", color = if (win) Q.gold else Q.muted, style = QType.label)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(title, Modifier.weight(1f).semantics { heading() }, color = if (win) Q.gold else Q.ink,
                     fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 32.sp)
@@ -656,7 +681,8 @@ internal fun DrawScope.qDrawXiangqi(at: Offset, radius: Float, piece: Int, paint
 }
 
 internal fun DrawScope.qDrawMark(game: BoardGame, at: Offset, radius: Float, stone: Int) {
-    if (game == BoardGame.JUNGLE || game == BoardGame.BOXES || game == BoardGame.KALAH || game == BoardGame.PLANES || game == BoardGame.MINES) {
+    if (game == BoardGame.JUNGLE || game == BoardGame.BOXES || game == BoardGame.KALAH || game == BoardGame.PLANES ||
+        game == BoardGame.MINES || game == BoardGame.PASTURE || game.pairedRounds) {
         if (stone == 1) drawPixelDisc(at, radius, Color(0xFF922F40), Color(0xFFE46961), Color(0xFFFFB692))
         else drawPixelDisc(at, radius, Color(0xFF324585), Color(0xFF5889E2), Color(0xFF9BCCFF))
     } else if (game == BoardGame.CONNECT_FOUR) {

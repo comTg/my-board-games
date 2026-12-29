@@ -90,6 +90,15 @@ python -I core/src/test/python/hidden.py online
 
 `solo` 验证未配对、无中继、断网下的三档开局，简单档自然结束再来一局，另两档检查应手与认输。`online` 需要 `QIJIAN_TEST_RELAY`：双端从详情邀请，第 2 手切后台再恢复，核对已揭晓内容，打到自然终局后再从对应详情创建邀请码房间、加入并认输。脚本只依赖公开读屏标签与己方手动布阵。检查结果目录中的 `planes-deploy.png`、各款 `*-opening.png`、`*-solo-result.png` 和双端 `*-a-result.png`、`*-b-result.png`。通信内容、重发和单局暗盘不变另由 JVM 的 `HiddenReplayTest` 验证。
 
+## 冰湖对决、像素决斗、草地争夺战验收
+
+```bash
+python -I core/src/test/python/originals.py solo
+python -I core/src/test/python/originals.py online
+```
+
+`solo` 在飞行模式、无中继、未配对时从详情进入三档，简单档打到自然结算并重开，普通和困难档检查 AI 应手与认输。`online` 需要 `QIJIAN_TEST_RELAY`。双端从详情邀请，冰湖和决斗在客机锁定、房主未出招时切后台重连，草地在第 2 手重连；逐局比对终局和胜负，另开邀请码房间并认输。查看各款 `*-opening.png`、`*-solo-result.png`、`*-a-result.png`、`*-b-result.png` 以及 `ice-locked.png`、`duel-locked.png`。锁定前不可见、乱序、重复和非法历史另由 JVM 的 `OriginalReplayTest` 验证。
+
 ## 环境准备（已在 Windows 验证）
 
 - Python 3.12（驱动只用标准库）、JDK 17（`JAVA_HOME` 指向 JDK 根目录）、Rust 和 `cargo` 在 `PATH`。在 Windows Git Bash 中给批处理工具传 Windows 路径；必要时用 `cygpath -w` 转换。

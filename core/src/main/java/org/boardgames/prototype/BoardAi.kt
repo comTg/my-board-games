@@ -26,6 +26,9 @@ internal enum class AiDifficulty(val title: String) {
             BoardGame.PLANES -> "沿着命中的机身寻找机头。"
             BoardGame.BANQI -> "会估算吃子得失，尽量在安全处翻棋。"
             BoardGame.MINES -> "根据单个数字找出必然的雷，避开安全格。"
+            BoardGame.ICE -> "会避开断路，提防被弹进冰洞。"
+            BoardGame.DUEL -> "根据双方体力选择攻守。"
+            BoardGame.PASTURE -> "优先扩大羊群的数量优势。"
         }
         HARD -> when (game) {
             BoardGame.GOMOKU -> "会算连续冲四，也会尝试提前拆掉你的杀法。"
@@ -41,6 +44,9 @@ internal enum class AiDifficulty(val title: String) {
             BoardGame.PLANES -> "比较所有符合战报的阵形，优先炸最可能的机头。"
             BoardGame.BANQI -> "根据未见棋子的数量估算翻子收益，预判反吃。"
             BoardGame.MINES -> "合并相邻数字的线索，优先探查最可能藏雷的格子。"
+            BoardGame.ICE -> "预判双方两轮滑行，争取更大的活动空间。"
+            BoardGame.DUEL -> "会记住你亮过的招式，预判下一轮攻守。"
+            BoardGame.PASTURE -> "考虑反转、行动空间和边角的安全。"
         }
     }
 }
@@ -71,6 +77,8 @@ internal object BoardAi {
             BoardGame.CONNECT_FOUR -> ConnectFourAi.chooseMove(position, hard, checkCancelled)
             BoardGame.XIANGQI -> XiangqiAi.chooseMove(position, hard, checkCancelled)
             BoardGame.FOOTBALL -> null
+            BoardGame.ICE, BoardGame.DUEL -> RoundAi.choose(position, 2, difficulty, random, checkCancelled)
+            BoardGame.PASTURE -> PastureAi.choose(position.rules as PasturePosition, difficulty, random, checkCancelled)
             BoardGame.PLANES -> HiddenAi.planes(position.rules as PlanesPosition, random, hard, checkCancelled)
             BoardGame.BANQI -> HiddenAi.banqi(position.rules as BanqiPosition, random, hard, checkCancelled)
             BoardGame.MINES -> HiddenAi.mines(position.rules as MinesPosition, random, hard)
