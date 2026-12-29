@@ -4,7 +4,6 @@ import java.util.concurrent.CancellationException
 import kotlin.random.Random
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
@@ -15,11 +14,14 @@ class BoardAiTest {
         // Football settles simultaneous commands and has no BoardPosition; FootballAiTest covers it.
         for (game in BoardGame.entries - BoardGame.FOOTBALL) {
             val start = BoardPosition.initial(game)
-            val afterPlayer = start.play(start.turn, start.legalMoves.first())!!
             for (difficulty in AiDifficulty.entries) {
+                val table = BoardTable(start, 1, host = true, solo = true, random = Random(7))
+                table.hangar?.apply { shuffle(); lock() }
+                assertTrue(table.play(start.turn, start.legalMoves.first()))
+                val afterPlayer = table.position
                 val move = BoardAi.chooseMove(afterPlayer, difficulty, Random(42))
                 assertTrue("$game / $difficulty: $move", move in afterPlayer.legalMoves)
-                assertNotNull(afterPlayer.play(afterPlayer.turn, move!!))
+                assertTrue(table.play(afterPlayer.turn, move!!))
                 assertNull(BoardAi.chooseMove(afterPlayer.resign(1)!!, difficulty))
             }
         }

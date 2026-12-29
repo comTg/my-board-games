@@ -17,6 +17,9 @@ class BoardGameTest {
             "jungle" to BoardGame.JUNGLE,
             "boxes" to BoardGame.BOXES,
             "kalah" to BoardGame.KALAH,
+            "planes" to BoardGame.PLANES,
+            "banqi" to BoardGame.BANQI,
+            "mines" to BoardGame.MINES,
         )
         assertEquals(BoardGame.entries.toSet(), games.values.toSet())
         for ((id, game) in games) {
@@ -26,10 +29,10 @@ class BoardGameTest {
             assertNull(BoardGame.fromWire("$id "))
         }
         assertNull(BoardGame.fromWire(""))
-        assertEquals(listOf("五子棋", "黑白棋", "井字棋", "四子棋", "中国象棋", "指令足球", "步步为营", "斗兽棋", "点格棋", "播棋"),
+        assertEquals(listOf("五子棋", "黑白棋", "井字棋", "四子棋", "中国象棋", "指令足球", "步步为营", "斗兽棋", "点格棋", "播棋", "炸飞机", "翻翻棋", "双人扫雷"),
             games.values.map { it.title })
-        assertEquals(listOf(15 to 15, 8 to 8, 3 to 3, 7 to 6, 9 to 10, 7 to 5, 9 to 9, 7 to 9, 5 to 5, 7 to 2),
+        assertEquals(listOf(15 to 15, 8 to 8, 3 to 3, 7 to 6, 9 to 10, 7 to 5, 9 to 9, 7 to 9, 5 to 5, 7 to 2, 10 to 10, 4 to 8, 8 to 8),
             games.values.map { it.width to it.height })
-        assertEquals(listOf(225, 60, 9, 42, 512, 48, 256, 256, 40, 512), games.values.map { it.maxMoves })
+        assertEquals(listOf(225, 60, 9, 42, 512, 48, 256, 256, 40, 512, 199, 1024, 64), games.values.map { it.maxMoves })
     }
 }

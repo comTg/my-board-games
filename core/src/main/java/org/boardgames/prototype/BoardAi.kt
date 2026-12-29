@@ -23,6 +23,9 @@ internal enum class AiDifficulty(val title: String) {
             BoardGame.JUNGLE -> "会吃子、守穴，也会抓住一步夺穴的机会。"
             BoardGame.BOXES -> "有格就收，尽量不给你留下第三条边。"
             BoardGame.KALAH -> "优先收子、进仓，争取再播一次。"
+            BoardGame.PLANES -> "沿着命中的机身寻找机头。"
+            BoardGame.BANQI -> "会估算吃子得失，尽量在安全处翻棋。"
+            BoardGame.MINES -> "根据单个数字找出必然的雷，避开安全格。"
         }
         HARD -> when (game) {
             BoardGame.GOMOKU -> "会算连续冲四，也会尝试提前拆掉你的杀法。"
@@ -35,6 +38,9 @@ internal enum class AiDifficulty(val title: String) {
             BoardGame.JUNGLE -> "会预判反吃和陷阱，寻找争夺兽穴的路线。"
             BoardGame.BOXES -> "会算连锁围格，有时主动让格来争取下一条长链。"
             BoardGame.KALAH -> "会算连续播种和反收，提前判断清盘时机。"
+            BoardGame.PLANES -> "比较所有符合战报的阵形，优先炸最可能的机头。"
+            BoardGame.BANQI -> "根据未见棋子的数量估算翻子收益，预判反吃。"
+            BoardGame.MINES -> "合并相邻数字的线索，优先探查最可能藏雷的格子。"
         }
     }
 }
@@ -53,7 +59,7 @@ internal object BoardAi {
     ): Int? {
         checkCancelled()
         if (position.winner != null) return null
-        if (difficulty == AiDifficulty.EASY && position.rules == null) {
+        if (difficulty == AiDifficulty.EASY && (position.rules == null || position.game.hidden)) {
             val moves = if (position.game == BoardGame.GOMOKU) gomokuCandidates(position) else position.legalMoves
             return moves.randomOrNull(random)
         }
@@ -65,6 +71,9 @@ internal object BoardAi {
             BoardGame.CONNECT_FOUR -> ConnectFourAi.chooseMove(position, hard, checkCancelled)
             BoardGame.XIANGQI -> XiangqiAi.chooseMove(position, hard, checkCancelled)
             BoardGame.FOOTBALL -> null
+            BoardGame.PLANES -> HiddenAi.planes(position.rules as PlanesPosition, random, hard, checkCancelled)
+            BoardGame.BANQI -> HiddenAi.banqi(position.rules as BanqiPosition, random, hard, checkCancelled)
+            BoardGame.MINES -> HiddenAi.mines(position.rules as MinesPosition, random, hard)
             BoardGame.QUORIDOR -> QuoridorAi.choose(checkNotNull(position.quoridor), difficulty, random, checkCancelled)
             BoardGame.JUNGLE -> JungleAi.choose(checkNotNull(position.jungle), difficulty, random, checkCancelled)
             BoardGame.BOXES -> BoxesAi.choose(checkNotNull(position.boxes), difficulty, random, checkCancelled)

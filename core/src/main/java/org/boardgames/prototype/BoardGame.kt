@@ -10,7 +10,12 @@ internal enum class BoardGame(val wireId: String, val title: String, val width: 
     QUORIDOR("quoridor", "步步为营", 9, 9, QuoridorRules.MOVE_LIMIT),
     JUNGLE("jungle", "斗兽棋", JungleRules.WIDTH, JungleRules.HEIGHT, JungleRules.MOVE_LIMIT),
     BOXES("boxes", "点格棋", BoxesRules.DOTS, BoxesRules.DOTS, BoxesRules.EDGES),
-    KALAH("kalah", "播棋", 7, 2, KalahRules.MOVE_LIMIT);
+    KALAH("kalah", "播棋", 7, 2, KalahRules.MOVE_LIMIT),
+    PLANES("planes", "炸飞机", 10, 10, 199),
+    BANQI("banqi", "翻翻棋", 4, 8, BanqiRules.MOVE_LIMIT),
+    MINES("mines", "双人扫雷", 8, 8, 64);
+
+    val hidden get() = this == PLANES || this == BANQI || this == MINES
 
     val size get() = width // Legacy square-board callers.
     val cells get() = width * height

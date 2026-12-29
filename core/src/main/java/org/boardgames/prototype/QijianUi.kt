@@ -76,12 +76,12 @@ internal val QBoardOchre = Color(0xFF9E462C)
 internal class QBoardColors(val light: Color, val grid: Color, val ink: Color)
 
 internal fun qBoardColors(game: BoardGame) = when (game) {
-    BoardGame.GOMOKU, BoardGame.XIANGQI, BoardGame.QUORIDOR, BoardGame.BOXES, BoardGame.KALAH ->
+    BoardGame.GOMOKU, BoardGame.XIANGQI, BoardGame.QUORIDOR, BoardGame.BOXES, BoardGame.KALAH, BoardGame.BANQI ->
         QBoardColors(Color(0xFFF0D9AC), Color(0xFF8A6748), Color(0xFF61432E))
-    BoardGame.REVERSI, BoardGame.FOOTBALL, BoardGame.JUNGLE ->
+    BoardGame.REVERSI, BoardGame.FOOTBALL, BoardGame.JUNGLE, BoardGame.MINES ->
         QBoardColors(Color(0xFFBED7AF), Color(0xFF567654), Color(0xFF25442E))
     BoardGame.TIC_TAC_TOE -> QBoardColors(Color(0xFFF7EAD1), Color(0xFF9E805F), Color(0xFF583F2D))
-    BoardGame.CONNECT_FOUR -> QBoardColors(Color(0xFFABBCE8), Color(0xFF57699D), Color(0xFF202E53))
+    BoardGame.CONNECT_FOUR, BoardGame.PLANES -> QBoardColors(Color(0xFFABBCE8), Color(0xFF57699D), Color(0xFF202E53))
 }
 
 
@@ -123,6 +123,9 @@ private fun BoardGame.summary() = when (this) {
     BoardGame.JUNGLE -> "八种动物 · 先闯入对方兽穴获胜"
     BoardGame.BOXES -> "四十条边 · 围住格子就能再画一笔"
     BoardGame.KALAH -> "每边六坑 · 播种收子，进仓多者胜"
+    BoardGame.PLANES -> "秘密布阵 · 先击毁三架飞机获胜"
+    BoardGame.BANQI -> "首翻定色 · 翻棋或走棋，困住对手"
+    BoardGame.MINES -> "十一颗雷 · 找到雷就继续，先得六分胜"
 }
 
 private fun BoardGame.rules() = when (this) {
@@ -142,6 +145,12 @@ private fun BoardGame.rules() = when (this) {
     BoardGame.KALAH -> "红方先播。选下排一个有种子的坑，取出全部种子，沿箭头每坑放一粒。经过自己的仓也放一粒，跳过对方的仓。\n\n" +
         "最后一粒进己仓可再播。若落在己方空坑且对坑有子，两坑种子都收进己仓。\n\n" +
         "一方六坑清空立即结束，另一方把余子收进自己的仓。仓内种子多者获胜，同数或满 512 手未决胜判和。"
+    BoardGame.PLANES -> "各藏三架飞机。点机头、旋转后放置，不能重叠或越界。也可随机布阵。双方锁定后，红方先轰炸。\n\n" +
+        "轮流点敌区一个未打过的格子。圆点表示未中，叉号表示机身，击中机头即击毁，残骸保留。先击毁三架获胜。布阵只留在本机。"
+    BoardGame.BANQI -> "先手翻出的颜色归自己。每手翻一枚暗子，或让己方明子横竖走一格。帅、仕、相、车、马、炮、兵依次从强到弱，同级可吃。兵能吃帅，帅不能吃兵。\n\n" +
+        "炮吃子必须隔恰好一子，可隔暗子，能打任意明敌。无路可走且无子可翻者负。同一局面出现三次、连续 60 手未翻未吃或满 1024 手判和。好友局由房主保管暗盘。"
+    BoardGame.MINES -> "红方先探。8 × 8 格里藏着 11 颗雷。找到雷得 1 分并继续，先得 6 分获胜。\n\n" +
+        "安全格显示周围八格的雷数，含已发现的雷，随后换手。零也只开一格，第一手可以找到雷。好友局由房主保管雷区。"
 }
 
 @Composable
@@ -652,7 +661,11 @@ private fun GameDetail(state: QijianState, dispatch: (QijianAction) -> Unit, nav
 @Composable
 private fun AiSetup(state: QijianState, dispatch: (QijianAction) -> Unit, navigate: (QijianPage) -> Unit) {
     val game = state.selectedGame
-    QHeading("${game.title} · 人机对战", if (game == BoardGame.FOOTBALL) "无需联网。你先开球。" else "无需联网。你执${game.sideName(1)}先行。")
+    QHeading("${game.title} · 人机对战", when (game) {
+        BoardGame.FOOTBALL -> "无需联网。你先开球。"
+        BoardGame.BANQI -> "无需联网。你先翻棋，首翻定色。"
+        else -> "无需联网。你执${game.sideName(1)}先行。"
+    })
     QCard {
         Section("AI 难度")
         Column(Modifier.fillMaxWidth().selectableGroup(), verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -23,11 +23,18 @@ internal object BoardSnapshot {
     fun write(body: JSONObject, position: BoardPosition, guest: Int = 2): JSONObject = body
         .put("moves", JSONArray(position.moves)).put("resigned", position.resigned ?: 0).put("guest", guest)
 
-    fun read(body: JSONObject, id: String, game: BoardGame): BoardPosition? {
+    fun read(body: JSONObject, id: String, game: BoardGame, confirmed: BoardPosition? = null): BoardPosition? {
         if (body.optString("kind") !in setOf("position", "snapshot") || body.opt("id") != id || readGame(body) != game) return null
         val array = body.optJSONArray("moves")?.takeIf { it.length() <= game.maxMoves } ?: return null
         val resigned = (body.opt("resigned") as? Int)?.takeIf { it in 0..2 } ?: return null
         val moves = List(array.length()) { array.opt(it) as? Int ?: return null }
+        // Polling a long game must not solve all earlier reveals on the UI thread again.
+        if (confirmed != null && confirmed.game == game && confirmed.winner == null &&
+            moves.size >= confirmed.moves.size && moves.subList(0, confirmed.moves.size) == confirmed.moves) {
+            var next: BoardPosition = confirmed
+            for (i in confirmed.moves.size until moves.size) next = next.play(next.turn, moves[i]) ?: return null
+            return if (resigned == 0) next else next.resign(resigned)
+        }
         return BoardPosition.restore(game, moves, resigned.takeIf { it != 0 })
     }
 

@@ -20,8 +20,10 @@ class BoardSidesTest {
     @Test fun theDealtSideReachesTheGuestWithEverySnapshotOfAnyGame() {
         for (game in BoardGame.entries - BoardGame.FOOTBALL) for (guest in 1..2) {
             val start = BoardPosition.initial(game)
-            val later = requireNotNull(start.play(1, start.legalMoves.first()))
-            for (position in listOf(start, later)) {
+            val table = BoardTable(start, 1, host = true, solo = true, random = Random(5))
+            table.hangar?.apply { shuffle(); lock() }
+            check(table.play(1, start.legalMoves.first()))
+            for (position in listOf(start, table.position)) {
                 val packet = JSONObject().put("kind", "position").put("id", id).put("game", game.wireId)
                 val body = JSONObject(BoardSnapshot.write(packet, position, guest).toString())
                 assertEquals(guest, BoardSnapshot.readGuest(body))

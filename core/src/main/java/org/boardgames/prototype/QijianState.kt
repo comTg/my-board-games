@@ -73,7 +73,10 @@ internal data class QijianMatch(
     val football: FootballView? = null,
     val rules: TurnPosition? = null,
     val quoridorLastFrom: Int? = null,
+    val airfield: AirfieldView? = null,
 )
+
+internal data class AirfieldView(val fleet: List<PlanesRules.Plane>, val locked: Boolean, val ready: Boolean)
 
 /** Everything the football page draws; the settled round stays for the reveal and the recap. */
 internal data class FootballView(
@@ -99,6 +102,10 @@ internal sealed interface QijianAction {
     data class EnterPair(val code: String) : QijianAction
     data class JoinRoom(val code: String) : QijianAction
     data class Select(val index: Int?, val confirmIfSelected: Boolean = false) : QijianAction
+    data class PlacePlane(val head: Int, val direction: Int) : QijianAction
+    data object ShuffleFleet : QijianAction
+    data object UndoPlane : QijianAction
+    data object LockFleet : QijianAction
     data object ConfirmPair : QijianAction
     data object CancelPair : QijianAction
     data object GeneratePairCode : QijianAction

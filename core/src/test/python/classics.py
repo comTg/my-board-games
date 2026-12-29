@@ -193,15 +193,15 @@ def online(a, b, friend):
         print(f'通过：{title} 邀请码开局与认输', flush=True)
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(solo_case=solo, online_case=online, suite='classics', description=__doc__):
+    parser = argparse.ArgumentParser(description=description)
     parser.add_argument('mode', choices=('solo', 'online'))
     args = parser.parse_args()
     offline = args.mode == 'solo'
     address = os.environ.get('QIJIAN_TEST_RELAY', '')
     if not offline and not re.fullmatch(r'https://(?:[A-Za-z0-9.-]+|\[[0-9A-Fa-f:]+\])(?::[0-9]{1,5})?/?', address):
         parser.error('联机验收需要 QIJIAN_TEST_RELAY 指定 HTTPS 中继')
-    out = Path(tempfile.mkdtemp(prefix='qijian-classics-'))
+    out = Path(tempfile.mkdtemp(prefix=f'qijian-{suite}-'))
     print(f'结果目录：{out.as_posix()}', flush=True)
     sdk = Sdk()
     sdk.build()
@@ -211,7 +211,7 @@ def main():
         a = Device(sdk, 'a', out)
         a.launch(stack, apk, offline=offline)
         if offline:
-            solo(a)
+            solo_case(a)
         else:
             b = Device(sdk, 'b', out)
             b.launch(stack, apk)
@@ -220,7 +220,7 @@ def main():
             friend = pair(a, b)
             for device in (a, b):
                 device.click('游戏')
-            online(a, b, friend)
+            online_case(a, b, friend)
 
 
 if __name__ == '__main__':

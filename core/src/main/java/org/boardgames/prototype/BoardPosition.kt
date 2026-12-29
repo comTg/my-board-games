@@ -147,6 +147,9 @@ internal data class BoardPosition private constructor(
                 BoardGame.JUNGLE -> JunglePosition.initial()
                 BoardGame.BOXES -> BoxesPosition.initial()
                 BoardGame.KALAH -> KalahPosition.initial()
+                BoardGame.PLANES -> PlanesPosition.initial()
+                BoardGame.BANQI -> BanqiPosition.initial()
+                BoardGame.MINES -> MinesPosition.initial()
                 else -> null
             }
             if (rules != null) return BoardPosition(game, rules.board, emptyList(), rules.turn, rules = rules)

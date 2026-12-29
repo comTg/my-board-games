@@ -40,7 +40,9 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private var selectedGame = BoardGame.GOMOKU
     private var selectedDifficulty = AiDifficulty.NORMAL
 
-    private class AiGame(var position: BoardPosition, val difficulty: AiDifficulty) {
+    private class AiGame(initial: BoardPosition, val difficulty: AiDifficulty) {
+        val table = BoardTable(initial, HUMAN_STONE, host = true, solo = true)
+        val position get() = table.position
         var candidate: Int? = null
     }
     private var aiGame: AiGame? = null
@@ -72,10 +74,10 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     private var lastOpening = 0L
     private var openUntil = 0L
 
-    private data class Game(
+    private class Game(
         val id: String, val peer: String, val host: Boolean, val type: QijianInviteType,
         val myStone: Int,
-        var position: BoardPosition,
+        initial: BoardPosition,
         var candidate: Int? = null,
         var pending: Boolean = false,
         var lastSeen: Long = now(),
@@ -83,7 +85,8 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         var lastCheck: Long = 0,
         var checking: Boolean = false,
     ) {
-        val peerStone get() = 3 - myStone
+        val table = BoardTable(initial, myStone, host)
+        val position get() = table.position
     }
     private var game: Game? = null
     // Keep one final snapshot available if a rematch starts before the guest syncs.
@@ -156,10 +159,10 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
     }
 
     private fun submitAiMove(current: AiGame, resign: Boolean) {
-        val position = current.position
-        val next = if (resign) position.resign(HUMAN_STONE) else position.play(HUMAN_STONE, current.candidate ?: return)
-        if (next == null) return
-        current.position = next
+        val applied = if (resign) current.table.resign(HUMAN_STONE)
+            else current.table.play(HUMAN_STONE, current.candidate ?: return)
+        if (!applied) return
+        val next = current.position
         current.candidate = null
         if (resign) {
             aiJob?.cancel()
@@ -173,7 +176,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                         BoardAi.chooseMove(before, current.difficulty, checkCancelled = { ensureActive() })
                     } ?: break
                     if (aiGame !== current || current.position !== before) break
-                    current.position = checkNotNull(before.play(AI_STONE, move))
+                    check(current.table.play(AI_STONE, move))
                     publish()
                 }
             }
@@ -260,11 +263,26 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 if (action.confirmIfSelected && index != null && index == selectedMove()) {
                     submitMove(false)
                 } else if (local != null) {
-                    if (local.position.turn == HUMAN_STONE && (index == null || index in local.position.legalMoves)) local.candidate = index
+                    if (index == null || local.table.canPlay(HUMAN_STONE, index)) local.candidate = index
                 } else {
                     game?.takeIf {
-                        it.connected && !it.pending && it.position.turn == it.myStone && (index == null || index in it.position.legalMoves)
+                        it.connected && !it.pending && (index == null || it.table.canPlay(it.myStone, index))
                     }?.candidate = index
+                }
+            }
+            is QijianAction.PlacePlane, QijianAction.ShuffleFleet, QijianAction.UndoPlane, QijianAction.LockFleet -> {
+                val table = aiGame?.table ?: game?.table
+                val hangar = table?.hangar
+                if (page == QijianPage.MATCH && hangar != null && !hangar.locked && table.position.winner == null) {
+                    when (action) {
+                        is QijianAction.PlacePlane -> hangar.place(action.head, action.direction)
+                        QijianAction.ShuffleFleet -> hangar.shuffle()
+                        QijianAction.UndoPlane -> hangar.undo()
+                        else -> {
+                            hangar.lock()
+                            if (hangar.locked && aiGame == null) game?.let { pollGame(it) }
+                        }
+                    }
                 }
             }
             QijianAction.GeneratePairCode -> generatePair()
@@ -741,7 +759,12 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             val stone = BoardSnapshot.readGuest(reply)
             if (position != null && stone != null) {
                 current.status = QijianInviteStatus.STARTED
-                replaceGame(Game(current.id, peer, false, current.type, stone, position))
+                val match = Game(current.id, peer, false, current.type, stone, BoardPosition.initial(current.game))
+                if (!match.table.adopt(reply, position)) {
+                    current.status = QijianInviteStatus.FAILED
+                    return@request
+                }
+                replaceGame(match)
                 page = QijianPage.MATCH
             } else current.status = if (reply.optString("status") == "busy") QijianInviteStatus.BUSY else QijianInviteStatus.FAILED
         }
@@ -776,23 +799,40 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         if (!current.connected || current.pending || current.position.winner != null) return
         val stone = current.myStone
         val old = current.position
-        val next = if (resign) old.resign(stone) else old.play(stone, current.candidate ?: return)
-        if (next == null) return
         if (current.host) {
-            current.position = next
+            val applied = if (resign) current.table.resign(stone) else current.table.play(stone, current.candidate ?: return)
+            if (!applied) return
             current.candidate = null
-            request(current.peer, snapshot(current, "snapshot")) { if (it?.optString("status") != "ok") missing(current) else seen(current) }
+            push(current)
             return
         }
-        val frame = gamePacket(if (resign) "resign" else "move", current.id, old.game).put("rev", old.revision)
+        if (!resign && !current.table.canPlay(stone, current.candidate ?: return)) return
+        val frame = gamePacket(if (resign) "resign" else "move", current.id, old.game)
         if (!resign) frame.put("cell", current.candidate)
         current.pending = true
-        request(current.peer, frame) { reply ->
+        request(current.peer, current.table.guestFrame(frame)) { reply ->
             if (game !== current) return@request
             current.pending = false
             current.candidate = null
-            val position = reply?.let { readPosition(it, current.id, current.position.game) }
-            if (position == null) missing(current) else update(current, position)
+            acceptSnapshot(current, reply)
+        }
+    }
+
+    private fun push(current: Game, polling: Boolean = false) {
+        request(current.peer, snapshot(current, "snapshot")) { reply ->
+            if (game !== current) return@request
+            if (polling) current.checking = false
+            if (reply?.optString("status") != "ok") {
+                missing(current, reply)
+                return@request
+            }
+            seen(current)
+            if (current.table.hangar != null && !reply.has("kind")) {
+                val before = current.position
+                current.table.receiveGuest(reply)
+                // An acknowledged shot is now part of the confirmed history on both screens.
+                if (before !== current.position) push(current)
+            }
         }
     }
 
@@ -800,16 +840,18 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         current.lastCheck = now()
         if (!ready || current.checking) return
         current.checking = true
-        val kind = if (current.host) "game_ping" else "sync"
-        request(current.peer, gamePacket(kind, current.id, current.position.game)) { reply ->
+        if (current.host && current.table.hangar != null) {
+            push(current, polling = true)
+            return
+        }
+        val frame = gamePacket(if (current.host) "game_ping" else "sync", current.id, current.position.game)
+        if (!current.host) current.table.guestFrame(frame)
+        request(current.peer, frame) { reply ->
             if (game !== current) return@request
             current.checking = false
             if (current.host) {
-                if (reply?.optString("status") == "ok") seen(current) else missing(current)
-            } else {
-                val position = reply?.let { readPosition(it, current.id, current.position.game) }
-                if (position != null) update(current, position) else missing(current)
-            }
+                if (reply?.optString("status") == "ok") seen(current) else missing(current, reply)
+            } else acceptSnapshot(current, reply)
         }
     }
 
@@ -818,8 +860,14 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         current.connected = true
     }
 
-    private fun missing(current: Game) {
+    private fun missing(current: Game, reply: JSONObject?) {
         if (game !== current) return
+        if (current.position.game.hidden && current.position.winner == null && reply?.optString("status") == "gone") {
+            game = null
+            if (page == QijianPage.MATCH) page = QijianPage.GAMES
+            message = "对方已丢失本局状态，无法恢复暗盘，请重新开局。"
+            return
+        }
         current.connected = false
         current.candidate = null
     }
@@ -902,12 +950,18 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         return true
     }
 
-    private fun update(current: Game, position: BoardPosition) {
+    private fun acceptSnapshot(current: Game, body: JSONObject?): Boolean {
         val previous = current.position
-        if (!BoardSnapshot.follows(previous, position)) return
-        if (position.revision > previous.revision || !current.connected) current.candidate = null
-        if (position.revision > previous.revision) current.position = position
+        val next = body?.let { BoardSnapshot.read(it, current.id, previous.game, previous) }
+        if (next == null) {
+            missing(current, body)
+            return false
+        }
+        if (next.revision < previous.revision) return true
+        if (!current.table.adopt(body, next)) return false
+        if (next.revision > previous.revision || !current.connected) current.candidate = null
         seen(current)
+        return true
     }
 
     private fun incoming(peer: String, body: JSONObject): JSONObject {
@@ -1004,28 +1058,24 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         }
         val active = game?.takeIf { it.id == id && it.peer == peer && it.position.game == boardGame } ?: run {
             val finished = previousFinish?.takeIf { it.id == id && it.peer == peer && it.position.game == boardGame }
-            return if (finished != null && kind in setOf("sync", "move", "resign")) snapshot(finished) else answer("invalid")
+            if (finished != null && kind in setOf("sync", "move", "resign")) return snapshot(finished)
+            val starting = offer?.let { it.id == id && it.peer == peer && it.status == QijianInviteStatus.OPENING } == true
+            return answer(if (boardGame.hidden && !starting) "gone" else "invalid")
         }
         return when (kind) {
             "snapshot" -> {
                 if (active.host) return answer("invalid")
-                val next = readPosition(body, id, boardGame) ?: return answer("invalid")
-                update(active, next); answer("ok")
+                if (!acceptSnapshot(active, body)) return answer("invalid")
+                if (active.table.hangar != null) active.table.guestFrame(answer("ok")) else answer("ok")
             }
             // A ping is not a confirmed snapshot: the guest stays locked until sync returns.
             "game_ping" -> if (!active.host) answer("ok") else answer("invalid")
             "sync", "move", "resign" -> {
                 if (!active.host) return answer("invalid")
                 seen(active)
-                val pos = active.position
-                if (body.optInt("rev", -1) == pos.revision) {
-                    val next = when (kind) {
-                        "move" -> (body.opt("cell") as? Int)?.let { pos.play(active.peerStone, it) }
-                        "resign" -> pos.resign(active.peerStone)
-                        else -> null
-                    }
-                    if (next != null) { active.position = next; active.candidate = null }
-                }
+                val before = active.position
+                active.table.receiveGuest(body)
+                if (before !== active.position) active.candidate = null
                 snapshot(active)
             }
             else -> answer("invalid")
@@ -1063,7 +1113,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 } else null
                 QijianInvitation(it.game, it.type, it.status, code, it.peer, it.until)
             },
-            aiGame?.let { it.position.toMatch(HUMAN_STONE, QijianConnection.LOCAL, it.candidate, difficulty = it.difficulty) }
+            aiGame?.let { it.table.toMatch(HUMAN_STONE, QijianConnection.LOCAL, it.candidate, difficulty = it.difficulty) }
                 ?: footballAi?.let { it.session.toMatch(QijianConnection.LOCAL, difficulty = it.difficulty) }
                 ?: game?.let {
                     val connection = when {
@@ -1071,7 +1121,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                         now() - it.lastSeen >= 20_000 -> QijianConnection.LOST
                         else -> QijianConnection.RECONNECTING
                     }
-                    it.position.toMatch(it.myStone, connection, it.candidate, it.pending)
+                    it.table.toMatch(it.myStone, connection, it.candidate, it.pending || it.table.target != null)
                 }
                 ?: footballGame?.let {
                     val connection = when {
@@ -1087,13 +1137,13 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         )
     }
 
-    private fun BoardPosition.toMatch(
+    private fun BoardTable.toMatch(
         myStone: Int,
         connection: QijianConnection,
         candidate: Int?,
         pending: Boolean = false,
         difficulty: AiDifficulty? = null,
-    ): QijianMatch {
+    ): QijianMatch = with(position) {
         val result = when (winner) {
             null -> null
             0 -> QijianResult.DRAW
@@ -1126,6 +1176,9 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
                 QuoridorEnd.MOVE_LIMIT -> "达到 256 手上限，判和。"
                 null -> null
             }
+            rules is PlanesPosition -> "击毁三架飞机，红方 ${rules.score(1)} 架，蓝方 ${rules.score(2)} 架。"
+            rules is MinesPosition -> "先找到六颗雷，红方 ${rules.score(1)} 分，蓝方 ${rules.score(2)} 分。"
+            rules is BanqiPosition -> rules.reason
             rules is JunglePosition -> rules.reason
             rules is BoxesPosition -> "方格已围完，红方 ${rules.cells.count { it == 1 }} 格，蓝方 ${rules.cells.count { it == 2 }} 格。"
             rules is KalahPosition -> if (rules.endedByMoveLimit) "达到 ${game.maxMoves} 手上限，判和。"
@@ -1133,9 +1186,10 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
             winner == 0 -> "棋盘已下满，双方均未连成五子。"
             else -> "${if (winner == 1) "黑" else "白"}棋连成五子或以上。"
         }
-        return QijianMatch(game, board, legalMoves, passed, myStone, turn, moves.lastOrNull(),
+        QijianMatch(game, board, legalMoves, passed, myStone, turn, moves.lastOrNull(),
             winning, result, connection, candidate, pending, moves.size, reason, difficulty, inCheck,
-            rules = rules, quoridorLastFrom = quoridorLastFrom)
+            rules = rules, quoridorLastFrom = quoridorLastFrom,
+            airfield = hangar?.let { AirfieldView(it.fleet, it.locked, this@toMatch.ready) })
     }
 
     private fun FootballSession.toMatch(
@@ -1183,7 +1237,7 @@ internal class QijianModel(private val app: Application) : AndroidViewModel(app)
         fun readGame(body: JSONObject) = BoardSnapshot.readGame(body)
 
         fun snapshot(game: Game, kind: String = "position") =
-            BoardSnapshot.write(gamePacket(kind, game.id, game.position.game), game.position, game.peerStone)
+            game.table.snapshot(gamePacket(kind, game.id, game.position.game))
 
         fun readPosition(body: JSONObject, id: String, game: BoardGame) = BoardSnapshot.read(body, id, game)
 
