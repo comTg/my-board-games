@@ -4,6 +4,8 @@
 
 设计资料：[当前 Android 像素风原型](docs/qijian/pixel/index.html)、[棋间 UI 设计说明](docs/qijian/design.md)、[五子棋接入方案](docs/gomoku-design.md)、[旧版五子棋交互原型](docs/qijian/index.html) 和 [早期软陶萌系主题预览](docs/qijian/cute/index.html)。指令足球见 [玩法方案](docs/qijian/instruction-football.md) 和 [交互原型](docs/qijian/football/index.html)；步步为营见 [玩法方案](docs/qijian/quoridor.md) 和 [可点原型](docs/qijian/quoridor/index.html)；好友对局里的互动动画见 [双机原型](docs/qijian/talk/index.html)。
 
+**新游设计中（未接入 Android）：** [三批九款路线图](docs/qijian/roadmap.md) · [新游试玩](docs/qijian/arcade/index.html) · [斗兽棋首版方案](docs/qijian/jungle.md)。用浏览器打开原型，第一批可同屏对弈，后两批可试关键操作。
+
 ## 一、可玩游戏
 
 - **五子棋：** 15×15，黑先白后，无禁手。横、竖、斜连成五颗或更多即胜，满盘无人连五为和局。困难 AI 会在有限搜索内尝试找出连续冲四，并在对方有同类杀法时检查可防守的走法；这不是全局必胜求解。
