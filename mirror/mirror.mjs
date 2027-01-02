@@ -8,6 +8,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const MANIFEST = /^qijian-core-([0-9a-f]{12})\.json$/;
@@ -17,6 +18,24 @@ const TYPES = { json: 'application/json', jar: 'application/java-archive', apk: 
 const MAX_JAR = 32 * 1024 * 1024;
 const MAX_APK = 256 * 1024 * 1024;
 const FINDER_PORT = 8840;
+
+// NTFS can refuse to replace an open file, even one opened for reading by this process.
+// Retry only the atomic swap; never unlink the working copy or write into it in place.
+async function publishFile(partial, destination) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(partial, destination);
+      return;
+    } catch (error) {
+      if (attempt >= 6 || !['EPERM', 'EBUSY', 'EACCES'].includes(error.code)) throw error;
+      await delay(40 * 2 ** attempt);
+    }
+  }
+}
+
+function matchesJar(core, bytes) {
+  return bytes.length === core.size && createHash('sha256').update(bytes).digest('hex') === core.sha256;
+}
 
 export class Mirror {
   #running = new Map();
@@ -35,9 +54,13 @@ export class Mirror {
   /** Throws unless the release workflow signed this text for this shell. */
   open(text, host) {
     const { release, signature } = JSON.parse(text);
-    if (!verify('sha256', Buffer.from(release), this.key, Buffer.from(signature, 'hex'))) throw new Error('bad signature');
+    // Buffer.from(..., 'hex') silently truncates invalid input, unlike the phone's verifier.
+    if (typeof release !== 'string' || typeof signature !== 'string' || !/^(?:[0-9a-fA-F]{2})+$/.test(signature) ||
+        !verify('sha256', Buffer.from(release), this.key, Buffer.from(signature, 'hex'))) throw new Error('bad signature');
     const core = JSON.parse(release);
-    if (core.schema !== 1 || core.host !== host || !(core.size > 0 && core.size <= MAX_JAR)) throw new Error('bad manifest');
+    if (core.schema !== 1 || core.host !== host || !Number.isInteger(core.versionCode) ||
+        core.versionCode < 1 || core.versionCode > 2_100_000_000 || !/^[0-9]{1,9}(\.[0-9]{1,9}){2}$/.test(core.versionName) ||
+        !Number.isInteger(core.size) || core.size < 1 || core.size > MAX_JAR || !/^[0-9a-f]{64}$/.test(core.sha256)) throw new Error('bad manifest');
     return { ...core, jar: `qijian-core-${core.versionCode}.jar` };
   }
 
@@ -88,7 +111,14 @@ export class Mirror {
   }
 
   async #get(url, { headers = {}, timeout = 60_000 } = {}) {
-    const response = await fetch(url, { headers: { 'User-Agent': 'qijian-mirror', ...headers }, signal: AbortSignal.timeout(timeout) });
+    const signal = AbortSignal.timeout(timeout);
+    const request = () => fetch(url, { headers: { 'User-Agent': 'qijian-mirror', ...headers }, signal });
+    // One retry for a dropped connection, within the same deadline. Never retry a bad signature.
+    const response = await request().catch(async error => {
+      if (signal.aborted || !error.cause) throw error;
+      await delay(1000, undefined, { signal });
+      return request();
+    });
     if (!response.ok && response.status !== 304 && response.status !== 404) throw new Error(`${response.status} from ${new URL(url).host}`);
     return response;
   }
@@ -96,16 +126,41 @@ export class Mirror {
   async #store(name, data) {
     const partial = join(this.dir, `${name}.partial`);
     await writeFile(partial, data);
-    await rename(partial, join(this.dir, name));
+    await publishFile(partial, join(this.dir, name));
+  }
+
+  // If the process stopped or Windows kept a manifest locked, the verified JAR may
+  // already be in place. Recheck both files before contacting GitHub, even offline.
+  async #resumeCores(current) {
+    for (const file of await readdir(this.dir)) {
+      if (!file.endsWith('.partial')) continue;
+      const name = file.slice(0, -'.partial'.length);
+      const host = MANIFEST.exec(name)?.[1];
+      if (!host) continue;
+      const partial = join(this.dir, file);
+      let core;
+      try {
+        core = this.open(await readFile(partial, 'utf8'), host);
+        if (core.versionCode <= (current.get(host)?.versionCode ?? 0)) continue;
+        const path = join(this.dir, core.jar);
+        if ((await stat(path)).size !== core.size || !matchesJar(core, await readFile(path))) continue;
+      } catch {
+        // An incomplete download cannot supersede the live manifest. Normal sync can repair it.
+        continue;
+      }
+      await publishFile(partial, join(this.dir, name));
+      current.set(host, core);
+    }
   }
 
   async #syncCores() {
     await mkdir(this.dir, { recursive: true });
+    const current = new Map((await this.cores()).map(core => [core.host, core]));
+    await this.#resumeCores(current);
     const listing = await this.#get(this.url, { headers: { Accept: 'application/vnd.github+json', ...(this.#etag && { 'If-None-Match': this.#etag }) } });
     // Nothing changed, or nothing has been published yet.
     if (listing.status !== 200) return;
     const assets = new Map((await listing.json()).assets.map(asset => [asset.name, asset.browser_download_url]));
-    const current = new Map((await this.cores()).map(core => [core.host, core]));
     for (const [name, url] of assets) {
       const host = MANIFEST.exec(name)?.[1];
       if (!host) continue;
@@ -114,7 +169,7 @@ export class Mirror {
       if (core.versionCode <= (current.get(host)?.versionCode ?? 0)) continue;
       if (!assets.has(core.jar)) throw new Error(`${core.jar} is not published`);
       const jar = Buffer.from(await (await this.#get(assets.get(core.jar))).arrayBuffer());
-      if (jar.length !== core.size || createHash('sha256').update(jar).digest('hex') !== core.sha256) throw new Error(`${core.jar} is damaged`);
+      if (!matchesJar(core, jar)) throw new Error(`${core.jar} is damaged`);
       // The manifest names the jar, so the jar has to be there first.
       await this.#store(core.jar, jar);
       await this.#store(name, text);
@@ -154,7 +209,7 @@ export class Mirror {
         }
       }, createWriteStream(partial));
       if (bytes !== size || digest.digest('hex') !== sha256) throw new Error(`the APK of ${tag} is damaged`);
-      await rename(partial, join(this.dir, file));
+      await publishFile(partial, join(this.dir, file));
     } finally {
       await rm(partial, { force: true });
     }
@@ -173,13 +228,24 @@ export class Mirror {
     }
     if (!FILE.test(name)) return send(404, 'text/plain', '');
     // A phone is asking, so look for something newer soon rather than at the next round.
-    if (name.endsWith('.json') && performance.now() - this.#started > 60_000) this.sync();
     const path = join(this.dir, name);
+    if (name.endsWith('.json')) {
+      if (performance.now() - this.#started > 60_000) this.sync();
+      // Read and close before sending headers. A slow or aborted phone request must not
+      // hold the file open. Length and body also come from the same manifest revision.
+      const data = await readFile(path).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+        return null;
+      });
+      if (response.destroyed) return;
+      return data === null ? send(404, 'text/plain', '') : send(200, TYPES.json, data);
+    }
     const info = await stat(path).catch(() => null);
+    if (response.destroyed) return;
     if (!info?.isFile()) return send(404, 'text/plain', '');
     response.writeHead(200, { 'Content-Type': TYPES[name.split('.').pop()], 'Content-Length': info.size, 'Cache-Control': 'no-store' });
     if (request.method === 'HEAD') return response.end();
-    createReadStream(path).on('error', () => response.destroy()).pipe(response);
+    await pipeline(createReadStream(path), response).catch(() => response.destroy());
   }
 }
 
