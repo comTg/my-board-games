@@ -128,7 +128,7 @@
   上一个 `v*` 之后改过 `app`、`host` 或 `native` 却推 `core-v*` 时，Actions 会拒绝发布。发布前还会在模拟器上真正打开：`v*` 打开新 APK，`core-v*` 把签好名的核心包装进最新的正式版 APK，打不开就不发布。核心包放在名为 `qijian-core` 的预发布版里，不要删除或改成正式版。不要并行推送多个发布标签，也不要以预发布版覆盖最新正式版。
 - 发布需在仓库的 Actions Secrets 配置 `ANDROID_KEYSTORE_BASE64`（PKCS#12 文件的 Base64）和 `ANDROID_KEYSTORE_PASSWORD`，以及 Actions Variables 的 `ANDROID_SIGNER_SHA256`（发布证书的 64 位十六进制 SHA-256，小写、无冒号）。密钥别名为 `qijian`，密钥与容器使用同一密码。密钥和密码都要在 GitHub 之外安全备份，后续更新务必用同一密钥，且不要把密钥、密码或其 Base64 提交到 Git。
 - 核心包用另一把 P-256 私钥签名，放在 Actions Secrets 的 `QIJIAN_CORE_SIGNING_KEY`（PEM）；对应的公钥是 `gradle.properties` 里的 `qijianCoreKey`，会固定在 APK 里。私钥同样要离线备份：丢了只能换新钥匙并重发 APK，泄露则意味着别人能向手机推送代码。不要放到更新服务器上。
-- 局域网更新服务在 `mirror`，是一个没有依赖的 Node 程序，每 10 分钟从 GitHub 同步一次核心包和最新的 APK，核心包验签、APK 核对大小和摘要后再提供给手机；APK 的签名由手机核对。装到能用 SSH 登录的 Windows 主机：`bash mirror/deploy.sh <SSH 主机> <目录> <node.exe 路径> <局域网网卡名>`；状态看 `http://<地址>:8840/api/health`。
+- 局域网更新服务在 `mirror`，是一个没有依赖的 Node 程序，每 10 分钟从 GitHub 同步一次核心包和最新的 APK，核心包验签、APK 核对大小和摘要后再提供给手机；APK 的签名由手机核对。装到能用 SSH 登录、用 systemd 的 Linux 主机：`bash mirror/deploy.sh <SSH 主机> [目录] [node 路径] [端口]`，防火墙要自己限制成只放行局域网；状态看 `http://<地址>:8840/api/health`。
 
 ## 七、旧联机诊断与历史验收
 

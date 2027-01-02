@@ -1,0 +1,22 @@
+# deploy.sh fills in the @...@ values and installs this as /etc/systemd/system/qijian.service
+[Unit]
+Description=棋间更新 @PORT@
+After=network-online.target
+Wants=network-online.target
+[Service]
+User=svc-qijian
+Group=svc-qijian
+WorkingDirectory=@DIR@
+ExecStart=@NODE@ mirror.mjs
+Restart=always
+RestartSec=5
+Environment=TZ=Asia/Shanghai NODE_ENV=production
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=@DIR@/data
+
+[Install]
+WantedBy=multi-user.target
